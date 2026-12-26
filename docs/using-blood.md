@@ -1,6 +1,6 @@
 # What it is like to use Blood
 
-Notes from writing about 140,000 lines of Blood, first on 0.0.22 and now on 0.0.23, in this repository: a KV store, a rewrite of SQLite, physics engines, a Wasm runtime, and ports of 178 crates and 4 MoonBit libraries. They cover what helped, what got in the way, how to design for the language, and how to make code fast.
+Notes from writing about 140,000 lines of Blood, first on 0.0.22 and now on 0.0.23, in this repository: a KV store, a rewrite of SQLite, physics engines, a Wasm runtime, and ports of 180 crates and 4 MoonBit libraries. They cover what helped, what got in the way, how to design for the language, and how to make code fast.
 
 **In short.** Blood is at its best for libraries and tools that read untrusted bytes, have to be right, and have to be fast. Failures and side effects are part of a function's signature, so crash recovery and parallelism can be tested, not just hoped for. The price is paid at the borders of strings and views, in a few errors that point at the wrong thing, and in features you may expect from Rust that are not there. Good speed is the default. Great speed comes from the same work as in C: laying out data, SIMD, and looking at the machine code.
 
@@ -94,6 +94,7 @@ pub fn spaced_part(t: str) -> str {
 - `"$defs"` inserts the variable `defs`. Write `"$$defs"` for the text. This bites in JSON Schema, shells and templates.
 - `equal([3, 3])` with a generic parameter is refused, because nothing gives the numbers a type. Write `[3u64, 3]`.
 - A test shares its namespace with functions, so `test "parse"` clashes with `fn parse`. Use a sentence as the name.
+- `unsupported construct: malformed`, with no line of the code, came from an `@inline` function that passes its block on to another `@inline` function as `{ x => f(x)? }`, when the block of the caller cannot fail. Without `@inline` on the outer one it compiles.
 - `sin`, `exp` and the like can differ from the C library in the last bit. Allow for it when comparing with another implementation.
 
 **Tests that use services run every time.** Results of pure and seeded tests are cached, but tests with a `provide` run again even if nothing changed. In this repository 191 of the 545 tests ran on every `blood test`, which takes 38 s, against 103 s for the first run (4 cores).
@@ -227,6 +228,7 @@ priv fn fill(mut v: Vec<u64>, n: u64) {
 | `a.wrapping_add(b)` on SIMD vectors | `a + b` in a function with `@overflow(wrap)`. The method can stay a call in a large program, even if it is inlined in a small one | `bit_packing`, among 148 packages | 11.6 → 2.0 µs |
 | Return a pair of `u32` from a function in a hot loop | Return one and give the other through a `mut` parameter. The pair is packed into one register, so the next load waits for both | `aho_corasick` | 553 → 455 µs |
 | `if c >= 'a' && c <= 'z' { … } else if …` to get the value of a digit | A `const` table with 256 entries, and one value in it that means "not a digit" | `sourcemap` | 238 → 119 µs |
+| Multiplying to find the `k`-th one in a byte | A `const` table with an entry for each byte and each `k`, 2 KB in all | `louds` | 2,060 → 1,400 µs |
 | An enum that can own a `Vec`, cloned onto a stack | A `Copy` enum that holds the index of the parameter | `terminfo` | 223 → 80 µs |
 | One pass over all the results for each level | Four levels in one pass, so that each result is loaded and stored a quarter as often | `ndarray` | 12.3 → 8.3 µs |
 | `let work: [T; 64] = […]` in a function called for every step | An array the caller makes once and passes as `mut` | `smawk` | 154 → 137 µs |

@@ -1,6 +1,7 @@
 //! bench/indexes.blood と対になる。一度作って何度も引く、辞書や圧縮した並び。作ったバイト列そのものと、引いた答えを比べる。
 use crate::*;
 use daachorse::{CharwiseDoubleArrayAhoCorasickBuilder, DoubleArrayAhoCorasick, DoubleArrayAhoCorasickBuilder, MatchKind};
+use louds_rs::{Louds, LoudsNodeNum};
 use std::collections::BTreeMap;
 
 /// 0 で区切ったキーの並び。文字の種類が少ないと、前の部分がよく重なる。`n` が奇数なら大文字も混ぜる。
@@ -115,6 +116,20 @@ fn trie(ss: &[String]) -> zerotrie::ZeroTriePerfectHash<Vec<u8>> {
     (&all).try_into().unwrap()
 }
 
+/// 木の、番号の順に並べた子の数。1 つのノードの子は `most` 個まで。
+fn tree(dice: &mut Dice, n: usize, most: usize) -> Vec<u64> {
+    let mut known = 1;
+    (0..n).map(|k| {
+        let many = dice.below(most + 1).max((k + 1 == known) as usize).min(n - known);
+        known += many;
+        many as u64
+    }).collect()
+}
+/// `10` のあとに、ノードごとに、子の数だけの 1 と、0 を並べたもの。
+fn shape(counts: &[u64]) -> String { counts.iter().fold("10".to_string(), |s, &n| s + "_" + &"1".repeat(n as usize) + "0") }
+fn big_tree() -> Input { Input::text(shape(&tree(&mut Dice::new(44), 20_000, 4))) }
+fn louds_trie(ss: &[String]) -> trie_rs::map::Trie<u8, u64> { ss.iter().zip(0..).collect() }
+
 macro_rules! fuse {
     ($name:ident, $kind:ty) => {
         fn $name(i: &Input, o: &mut Out) {
@@ -219,6 +234,37 @@ pub fn all() -> Vec<Bench> {
                 let b = i.s.as_bytes();
                 (0..b.len()).flat_map(|k| d.common_prefix_search(&b[k..]).map(|(x, n)| u64::from(x) << 8 | n as u64).collect::<Vec<_>>()).fold(0, mix)
             }))
+        }),
+        bench("louds.parse", "louds-rs", "Read the shape of a tree of 20,000 nodes", big_tree(), |i, t, out| {
+            out.num(t.time(i, |i| Louds::from(i.s.as_str())).node_num_to_index(LoudsNodeNum(20_000)).0)
+        }),
+        bench("louds.children", "louds-rs", "Visit the children of 20,000 nodes", big_tree(), |i, t, out| {
+            out.num(t.time(&Louds::from(i.s.as_str()), |l| (1..=20_000).fold(0, |s, k| l.parent_to_children_nodes(LoudsNodeNum(k)).fold(s, |s, c| mix(s, c.0 - 1)))))
+        }),
+        bench("louds.parents", "louds-rs", "Go up to the root from 2,000 nodes of 20,000", Input { xs: numbers(2000, 20_000), ..big_tree() }, |i, t, out| {
+            out.num(t.time(&(Louds::from(i.s.as_str()), i), |(l, i)| i.xs.iter().fold(0, |s, x| l.child_to_ancestors(LoudsNodeNum(x + 1)).fold(s, |s, a| mix(s, a.0 - 1)))))
+        }),
+        bench("louds.build", "trie-rs", "Build a trie of 4,000 paths", Input::texts(paths()), |i, t, out| {
+            t.time(i, |i| louds_trie(&i.ss)).iter::<Vec<u8>, _>().for_each(|(k, x)| { out.bytes(&k); out.num(*x) })
+        }),
+        bench("louds.get", "trie-rs", "Look up 4,000 paths", Input::texts(paths()), |i, t, out| {
+            out.num(t.time(&(louds_trie(&i.ss), i), |(t, i)| i.ss.iter().fold(0, |sum, s| mix(sum, *t.exact_match(s).unwrap_or(&7)))))
+        }),
+        bench("louds.prefixes", "trie-rs", "Find the words at every place of 10 kB of text", Input { s: prose(10000), ..Input::texts(WORDS.iter().map(|s| s.to_string()).collect()) }, |i, t, out| {
+            out.num(t.time(&(louds_trie(&i.ss), i), |(t, i)| {
+                let b = i.s.as_bytes();
+                (0..b.len()).fold(0, |sum, k| t.common_prefix_search::<Vec<u8>, _>(&b[k..]).fold(sum, |sum, (key, x)| mix(sum, x << 8 | key.len() as u64)))
+            }))
+        }),
+        bench("louds.starts", "trie-rs", "Find the paths that start with each of 43 words, 4,000 in all", Input { s: WORDS.join("/ ") + "/", ..Input::texts(paths()) }, |i, t, out| {
+            let starts: Vec<&str> = i.s.split(' ').collect();
+            out.num(t.time(&(louds_trie(&i.ss), starts), |(t, starts)| starts.iter().fold(0, |sum, w| t.predictive_search::<Vec<u8>, _>(w).fold(sum, |sum, (key, x)| mix(sum, x << 8 | key.len() as u64)))))
+        }),
+        bench("louds.type", "trie-rs", "Type 500 paths, and ask after each letter what it is", Input::texts(paths()), |i, t, out| {
+            out.num(t.time(&(louds_trie(&i.ss), i), |(t, i)| i.ss[..500].iter().fold(0, |sum, s| {
+                let mut at = t.inc_search();
+                s.bytes().fold(sum, |sum, b| { let answer = at.query(&b).unwrap(); mix(sum, 2 * answer.is_prefix() as u64 + answer.is_match() as u64) })
+            })))
         }),
         bench("fuse_filter.build", "xorf", "Build a filter of 50,000 numbers", Input::nums(numbers(60000, 1 << 32)).distinct(50000), |i, t, out| {
             use xorf::DmaSerializable;
@@ -398,6 +444,60 @@ pub fn checks() -> Vec<Check> {
             for key in asked(&all).iter().filter(|k| !k.contains(&0)) {
                 maybe(o, d.exact_match_search(key).map(u64::from));
                 for (x, n) in d.common_prefix_search(key) { o.num(x.into()); o.num(n as u64) }
+            }
+        }),
+        // 深さや答えの数だけ出力が増えるので、入力の大きさを抑える。
+        check("louds.tree_check", |dice, k| {
+            let k = k.min(60);
+            let (n, most) = (1 + dice.below(8 * k + 2), [1, 2, 5, 8 * k + 1][dice.below(4)]);
+            Input::nums(tree(dice, n, most)).n(dice.next() >> 20)
+        }, |i, o| {
+            let text = shape(&i.xs);
+            let t = Louds::from(text.as_str());
+            for k in 1..=i.xs.len() as u64 {
+                let node = LoudsNodeNum(k);
+                let place = t.node_num_to_index(node);
+                o.num(place.0);
+                o.num(t.index_to_node_num(place).0 - 1);
+                if k > 1 { o.num(t.child_to_parent(place).0 - 1) }
+                o.nums(t.child_to_ancestors(node).map(|a| a.0 - 1));
+                o.nums(t.parent_to_children_nodes(node).map(|c| c.0 - 1));
+                o.nums(t.parent_to_children(node).iter().map(|c| c.0));
+                o.num(t.parent_to_children_indices(node).len() as u64);
+            }
+            // 1 文字だけ変えたものは、木であることも、ないこともある。
+            let mut wrong = text.into_bytes();
+            let at = i.n as usize % wrong.len();
+            wrong[at] = b"01_"[i.n as usize / 1000 % 3];
+            let wrong = String::from_utf8(wrong).unwrap();
+            o.num(quiet(|| Louds::from(wrong.as_str())).is_some().into());
+        }),
+        check("louds.trie_check", |dice, k| keyed(dice, k.min(120)), |i, o| {
+            let mut b = trie_rs::map::TrieBuilder::<u8, u64>::new();
+            // 空のキーは、0.4.2 では入れられない。
+            for (key, k) in i.b.split(|&b| b == 0).zip(1..).filter(|(key, _)| !key.is_empty()) { b.push(key, k) }
+            let t = b.build();
+            let mut all = entries(i);
+            all.remove(&b""[..]);
+            let mut asked = asked(&all);
+            asked.push(vec![]);
+            for key in &asked {
+                maybe(o, t.exact_match(key).copied());
+                o.num(t.is_prefix(key).into());
+                let found: Vec<(Vec<u8>, &u64)> = t.predictive_search(key).collect();
+                o.num(found.len() as u64);
+                for (k, x) in found { o.bytes(&k); o.num(*x) }
+                for (k, x) in t.postfix_search::<Vec<u8>, _>(key) { o.bytes(&k); o.num(*x) }
+                for (k, x) in t.common_prefix_search::<Vec<u8>, _>(key) { o.num(k.len() as u64); o.num(*x) }
+                match t.longest_prefix::<Vec<u8>, _>(key) { Some(k) => { o.bytes(&k); o.text("") } None => o.text("-") }
+                let mut at = t.inc_search();
+                let took = match at.query_until(key) { Ok(_) => key.len(), Err(n) => n };
+                o.num(took as u64);
+                let stopped = at.goto_longest_prefix().is_ok();
+                o.bytes(&at.prefix::<Vec<u8>, _>());
+                o.num(at.prefix_len() as u64);
+                o.num(stopped.into());
+                maybe(o, at.value().copied());
             }
         }),
         check("fuse_filter.check", |dice, k| {

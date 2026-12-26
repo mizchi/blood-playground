@@ -20,8 +20,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `join` | Quote and join 1,000 words | `shlex` 1.3.0 | 2.36 |
-| `split` | Split 1,000 quoted words | `shlex` 1.3.0 | 1.48 |
+| `join` | Quote and join 1,000 words | `shlex` 1.3.0 | 2.32 |
+| `split` | Split 1,000 quoted words | `shlex` 1.3.0 | 1.45 |
 <!-- /speed -->
 
 ## Differences from the crate

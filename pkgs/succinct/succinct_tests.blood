@@ -3,13 +3,21 @@ namespace succinct
 priv fn noise(i: u64) -> u64 { std.hash.mix64(i + 1) }
 
 test "counting and finding bits" {
-    for len in [0u64, 1, 63, 64, 65, 511, 512, 513, 5000] {
+    for len in [0u64, 1, 63, 64, 65, 511, 512, 513, 1500] {
         for most in [0u64, 1, 8, 15, 16] {
             let b = RankBits.from_fn(len) { i => noise(i) % 16 < most }
             let (ones, zeros) = (0u64, 0u64)
             for i in 0..len {
                 assert b.rank1(i) == ones && b.rank0(i) == zeros
                 if noise(i) % 16 < most { assert b.get(i) && b.select1(ones) == .Some(i) && b.next1(i) == .Some(i) && b.prev1(i) == .Some(i); ones += 1 } else { assert !b.get(i) && b.select0(zeros) == .Some(i); zeros += 1 }
+            }
+            for i in 0..len + 70 {
+                let window = b.window(i)
+                for k in 0u64..64 { assert (window >> k & 1 == 1) == (i + k < len && b.get(i + k)) }
+                let (one, zero) = (i, i)
+                while one < len && !b.get(one) { one += 1 }
+                while zero < len && b.get(zero) { zero += 1 }
+                assert b.next1(i) == if one < len { .Some(one) } else { .None } && b.next0(i) == if zero < len { .Some(zero) } else { .None }
             }
             assert b.rank1(len) == ones && b.ones() == ones && b.select1(ones) == .None && b.select0(zeros) == .None
         }

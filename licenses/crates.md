@@ -85,6 +85,7 @@ The copyright and licence are those of the original crate. Where a crate offers 
 | jsonschema | 0.46.10 | MIT | Copyright (c) 2020-2026 Dmitry Dygalo |
 | linkify | 0.12.0 | MIT OR Apache-2.0 | Copyright (c) 2017 Robin Stocker |
 | litemap | 0.8.3 | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. |
+| louds-rs | 0.7.0 | MIT OR Apache-2.0 | Copyright (c) 2019 Sho Nakatani |
 | mailparse | 0.19.0 | 0BSD | Copyright (C) 2019 by Kartikaya Gupta |
 | markup5ever | 0.39.0 | MIT OR Apache-2.0 | Copyright (c) 2014 The html5ever Project Developers |
 | maxminddb | 0.34.1 | ISC | Copyright (c) 2015, Gregory J. Oschwald |
@@ -156,6 +157,7 @@ The copyright and licence are those of the original crate. Where a crate offers 
 | tinytemplate | 1.2.1 | Apache-2.0 OR MIT | Copyright (c) 2019 Brook Heisler |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | Copyright (c) 2019 Daniel "Lokathor" Gee. |
 | totp-rs | 6.0.0 | MIT | Copyright (c) 2020-2026 Cléo Rebert |
+| trie-rs | 0.4.2 | MIT OR Apache-2.0 | Copyright (c) 2019 Sho Nakatani |
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 | Copyright (c) 2018 Yevhenii Reizner |
 | twofish | 0.8.0 | MIT OR Apache-2.0 | Copyright (c) 2017-2024 The RustCrypto Project Developers<br>Copyright (c) 2017 Alexander Krotov |
 | ulid | 3.0.0 | MIT | Copyright (c) 2017 Dylan Hart |

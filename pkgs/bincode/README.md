@@ -26,9 +26,9 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `postcard` | Write 1,000 records | `postcard` 1.2.0 | 1.75 |
-| `read` | 1,000 records in the standard format of version 2 | `bincode` 2.0.1 | 1.40 |
-| `write` | 1,000 records in the standard format of version 2 | `bincode` 2.0.1 | 0.83 |
+| `postcard` | Write 1,000 records | `postcard` 1.2.0 | 1.79 |
+| `read` | 1,000 records in the standard format of version 2 | `bincode` 2.0.1 | 1.64 |
+| `write` | 1,000 records in the standard format of version 2 | `bincode` 2.0.1 | 1.00 |
 <!-- /speed -->
 
 ## Differences from the crates

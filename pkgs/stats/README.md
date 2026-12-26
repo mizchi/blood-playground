@@ -23,8 +23,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `gamma_p` | 1,000 values | `statrs` 0.19.1 | 1.22 |
-| `normal_cdf` | 2,000 values | `statrs` 0.19.1 | 1.57 |
+| `gamma_p` | 1,000 values | `statrs` 0.19.1 | 1.21 |
+| `normal_cdf` | 2,000 values | `statrs` 0.19.1 | 1.54 |
 | `student_quantile` | 200 values | `statrs` 0.19.1 | 1.18 |
 <!-- /speed -->
 

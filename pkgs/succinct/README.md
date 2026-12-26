@@ -5,7 +5,7 @@ Data in hardly more bits than it needs, which can still be searched as it is: bi
 A port of the Rust crate [`sucds`](https://crates.io/crates/sucds) 0.11.0. Written for [Blood](https://blood-lang.org/) 0.0.23.
 
 ```sh
-blood pkg add github:mizchi/blood_libs@succinct-v0.1.0 --path pkgs/succinct
+blood pkg add github:mizchi/blood_libs@succinct-v0.1.1 --path pkgs/succinct
 ```
 
 ```blood
@@ -34,9 +34,9 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `elias_fano` | Pack 10,000 rising numbers, read them, find 5,000 others | `sucds` 0.11.0 | 3.06 |
-| `rank_select` | 10,000 ranks and selects in 256 K bits | `sucds` 0.11.0 | 1.18 |
-| `wavelet` | Ranks, selects and medians in 10,000 numbers | `sucds` 0.11.0 | 0.88 |
+| `elias_fano` | Pack 10,000 rising numbers, read them, find 5,000 others | `sucds` 0.11.0 | 3.39 |
+| `rank_select` | 10,000 ranks and selects in 256 K bits | `sucds` 0.11.0 | 1.30 |
+| `wavelet` | Ranks, selects and medians in 10,000 numbers | `sucds` 0.11.0 | 0.93 |
 <!-- /speed -->
 
 ## Differences from the crate

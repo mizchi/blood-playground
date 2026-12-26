@@ -25,9 +25,9 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `build` | Append 5,000 values under 1,000 keys | `ordered-multimap` 0.7.3 | 2.72 |
+| `build` | Append 5,000 values under 1,000 keys | `ordered-multimap` 0.7.3 | 2.78 |
 | `read` | All values of 1,000 keys, then of the whole map | `ordered-multimap` 0.7.3 | 1.42 |
-| `remove` | Build, then remove 500 keys | `ordered-multimap` 0.7.3 | 2.15 |
+| `remove` | Build, then remove 500 keys | `ordered-multimap` 0.7.3 | 2.10 |
 <!-- /speed -->
 
 ## Differences from the crate

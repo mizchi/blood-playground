@@ -24,7 +24,7 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `insert` | Insert 5,000 items, find each by value and by position | `skiplist` 2.0.1 | 2.58 |
+| `insert` | Insert 5,000 items, find each by value and by position | `skiplist` 2.0.1 | 2.67 |
 <!-- /speed -->
 
 ## Differences from the crate
