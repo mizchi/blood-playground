@@ -26,7 +26,7 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `move` | Move each of 5,000 items after another, remove half, walk | `dlv-list` 0.6.0 | 0.91 |
+| `move` | Move each of 5,000 items after another, remove half, walk | `dlv-list` 0.6.0 | 1.03 |
 <!-- /speed -->
 
 ## Differences from the crate

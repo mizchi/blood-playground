@@ -34,9 +34,9 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `elias_fano` | Pack 10,000 rising numbers, read them, find 5,000 others | `sucds` 0.11.0 | 2.25 |
-| `rank_select` | 10,000 ranks and selects in 256 K bits | `sucds` 0.11.0 | 1.21 |
-| `wavelet` | Ranks, selects and medians in 10,000 numbers | `sucds` 0.11.0 | 0.99 |
+| `elias_fano` | Pack 10,000 rising numbers, read them, find 5,000 others | `sucds` 0.11.0 | 3.06 |
+| `rank_select` | 10,000 ranks and selects in 256 K bits | `sucds` 0.11.0 | 1.18 |
+| `wavelet` | Ranks, selects and medians in 10,000 numbers | `sucds` 0.11.0 | 0.88 |
 <!-- /speed -->
 
 ## Differences from the crate

@@ -1,0 +1,563 @@
+namespace persistent
+
+priv const ROOM: u64 = 16
+// 隣り合う 2 つの束が、合わせてこれ以下になったら 1 つに戻す。
+priv const FEW: u64 = 8
+// 束を分けるのに使うハッシュのビット数。ここまで同じキーは、いくつでも 1 つの束に入る。
+priv const DEEPEST: u32 = 30
+
+/// A map that finds its keys by their hash. It has no order of its own.
+pub struct HashMap<K, V> { priv trie: Trie<K, V>, priv now: Root, priv saved: Saved<Root> }
+
+/// A hash map as it was in one of its versions, or as it is now.
+pub struct HashMapAt<K, V> { priv trie: view Trie<K, V>, priv root: Root }
+
+priv struct Trie<K, V> { bunches: Pool<Bunch<K, V>>, bends: Pool<Bend> }
+
+// 節の番号は、最上位のビットが 1 なら分かれ目 (Bend)、0 なら束 (Bunch)。
+@derive(Copy)
+priv struct Root { len: u64 = 0, node: u32 = NONE }
+priv const BEND: u32 = 0x8000_0000
+
+// ハッシュを上から 5 ビットずつ使って 32 に分かれる。depth が段の途中の束は、続いたいくつかの枠に同じ番号が入る。
+@derive(Copy)
+priv struct Bend { kids: [u32; 32] }
+
+// ハッシュの上から depth ビットが同じものの集まり。tags は、前から 16 個までのハッシュ。
+priv struct Bunch<K, V> { depth: u32, tags: [u32; 16], keys: Vec<K>, values: Vec<V> }
+
+pub fn HashMap.new<K, V>() -> HashMap<K, V> { HashMap { trie: Trie { bunches: new_pool(), bends: new_pool() }, now: Root {}, saved: no_versions() } }
+
+/// Builds a map from pairs. Of pairs with the same key, the last one stays.
+pub fn HashMap.from_vec<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(move items: Vec<(K, V)>) -> HashMap<K, V> {
+    let m: HashMap<K, V> = HashMap.new()
+    for item in move items { let _ = m.insert(item.0, item.1) }
+    m
+}
+
+pub fn HashMap.len<K, V>(m: HashMap<K, V>) -> u64 { m.now.len }
+pub fn HashMap.is_empty<K, V>(m: HashMap<K, V>) -> bool { m.now.len == 0 }
+pub fn HashMapAt.len<K, V>(m: HashMapAt<K, V>) -> u64 { m.root.len }
+pub fn HashMapAt.is_empty<K, V>(m: HashMapAt<K, V>) -> bool { m.root.len == 0 }
+
+@inline
+pub fn HashMap.now<K, V>(m: HashMap<K, V>) -> HashMapAt<K, V> from { m } { HashMapAt { trie: m.trie, root: m.now } }
+
+pub fn HashMap.save<K, V>(mut m: HashMap<K, V>) -> Version { m.trie.share_node(m.now.node); add_version(mut m.saved, m.now) }
+pub fn HashMap.at<K, V>(m: HashMap<K, V>, version: Version) -> HashMapAt<K, V> from { m } fails { NotFound } { HashMapAt { trie: m.trie, root: find_version(m.saved, version)? } }
+pub fn HashMap.restore<K, V>(mut m: HashMap<K, V>, version: Version) fails { NotFound } { let root = find_version(m.saved, version)?; m.become(root) }
+pub fn HashMap.forget<K, V>(mut m: HashMap<K, V>, version: Version) -> bool {
+    let .Some(root) = remove_version(mut m.saved, version) else { return false }
+    m.trie.drop_node(root.node)
+    true
+}
+pub fn HashMap.clear<K, V>(mut m: HashMap<K, V>) { m.trie.drop_node(m.now.node); m.now = Root {} }
+
+priv fn HashMap.become<K, V>(mut m: HashMap<K, V>, root: Root) {
+    m.trie.share_node(root.node)
+    m.clear()
+    m.now = root
+}
+
+// u64 のハッシュは値そのままなので、上のビットまで混ぜる。
+@inline
+priv fn tag_of<K: Hash>(k: K) -> u32 { (std.hash.wymix(k.hash() ^ 0xa076_1d64_78bd_642f, 0xe703_7ed1_a0b4_28db) >> 32).to_u32() }
+
+@inline(always)
+priv fn slot_of(tag: u32, level: u32) -> u64 { (tag >> (27 - 5 * level) & 31).to_u64() }
+
+@inline
+pub fn HashMap.get_view<K: Eq + Hash, V>(m: HashMap<K, V>, k: K) -> Option<view V> from { m } { pick(m.trie, m.now.node, k) }
+@inline
+pub fn HashMapAt.get_view<K: Eq + Hash, V>(m: HashMapAt<K, V>, k: K) -> Option<view V> from { m } { pick(m.trie, m.root.node, k) }
+pub fn HashMap.contains<K: Eq + Hash, V>(m: HashMap<K, V>, k: K) -> bool { pick(m.trie, m.now.node, k) is .Some(_) }
+pub fn HashMapAt.contains<K: Eq + Hash, V>(m: HashMapAt<K, V>, k: K) -> bool { pick(m.trie, m.root.node, k) is .Some(_) }
+
+@inline
+priv fn pick<K: Eq + Hash, V>(t: Trie<K, V>, root: u32, k: K) -> Option<view V> from { t } {
+    if root == NONE { return .None }
+    let tag = tag_of(k)
+    let id = t.bunch_of(root, tag).to_u64()
+    let at = t.bunches.nodes[id].place(tag, k)
+    if at == ABSENT { return .None }
+    .Some(t.bunches.nodes[id].values[at])
+}
+
+@inline
+priv fn Trie.bunch_of<K, V>(t: Trie<K, V>, root: u32, tag: u32) -> u32 {
+    let (node, level) = (root, 0u32)
+    while node >= BEND { node = t.bends.nodes[(node ^ BEND).to_u64()].kids[slot_of(tag, level)]; level += 1 }
+    node
+}
+
+priv const ABSENT: u64 = 0xffff_ffff_ffff_ffff
+
+// キーの番号。ハッシュの同じものだけ、キーを比べる。
+@inline
+priv fn Bunch.place<K: Eq, V>(b: Bunch<K, V>, tag: u32, k: K) -> u64 {
+    let (tags, want) = (b.tags[..], std.simd.u32x8.splat(tag))
+    let n = b.keys.len()
+    let marks = (std.simd.u32x8.load_slice(tags, 0) == want).bitmask() | (std.simd.u32x8.load_slice(tags, 8) == want).bitmask() << 8
+    while marks != 0 {
+        let i = marks.trailing_zeros().to_u64()
+        if i >= n { return ABSENT }
+        if b.keys[i] == k { return i }
+        marks = marks & (marks - 1)
+    }
+    for i in ROOM..n { if b.keys[i] == k { return i } }
+    ABSENT
+}
+
+priv fn Trie.share_node<K, V>(mut t: Trie<K, V>, node: u32) {
+    if node == NONE { return }
+    if node >= BEND { share(mut t.bends, node ^ BEND) } else { share(mut t.bunches, node) }
+}
+
+priv fn Trie.drop_node<K, V>(mut t: Trie<K, V>, node: u32) {
+    if node == NONE { return }
+    if node < BEND {
+        if unshare(mut t.bunches, node) { t.free_bunch(node) }
+        return
+    }
+    let id = node ^ BEND
+    if !unshare(mut t.bends, id) { return }
+    for i in 0..32u64 { if is_new_kid(t, id, i) { t.drop_node(t.bends.nodes[id.to_u64()].kids[i]) } }
+    t.bends.free.push(id)
+}
+
+// 続いた同じ番号の、最初の枠か。
+@inline(always)
+priv fn is_new_kid<K, V>(t: Trie<K, V>, bend: u32, i: u64) -> bool { i == 0 || t.bends.nodes[bend.to_u64()].kids[i] != t.bends.nodes[bend.to_u64()].kids[i - 1] }
+
+priv fn Trie.free_bunch<K, V>(mut t: Trie<K, V>, node: u32) {
+    t.bunches.nodes[node.to_u64()].keys.clear()
+    t.bunches.nodes[node.to_u64()].values.clear()
+    t.bunches.refs[node.to_u64()] = 0
+    t.bunches.free.push(node)
+}
+
+priv fn Trie.new_bunch<K, V>(mut t: Trie<K, V>, depth: u32) -> u32 {
+    if t.bunches.free.try_pop() is .Some(id) {
+        t.bunches.refs[id.to_u64()] = 1
+        t.bunches.nodes[id.to_u64()].depth = depth
+        return id
+    }
+    put_node(mut t.bunches, Bunch { depth, tags: [0; 16], keys: Vec.with_capacity(ROOM + 1), values: Vec.with_capacity(ROOM + 1) })
+}
+
+// 書き換えてよい節の番号。ほかの版も指していれば写す。
+priv fn Trie.own<K: Clone + Storable, V: Clone + Storable>(mut t: Trie<K, V>, node: u32) -> u32 {
+    if node < BEND {
+        if !is_shared(t.bunches, node) { return node }
+        let copy = t.new_bunch(t.bunches.nodes[node.to_u64()].depth)
+        t.bunches.refs[node.to_u64()] -= 1
+        let (keys, values) = (std.mem.take(mut t.bunches.nodes[copy.to_u64()].keys), std.mem.take(mut t.bunches.nodes[copy.to_u64()].values))
+        keys.append_cloned(t.bunches.nodes[node.to_u64()].keys)
+        values.append_cloned(t.bunches.nodes[node.to_u64()].values)
+        t.bunches.nodes[copy.to_u64()] = Bunch { depth: t.bunches.nodes[node.to_u64()].depth, tags: t.bunches.nodes[node.to_u64()].tags, keys: move keys, values: move values }
+        return copy
+    }
+    let id = node ^ BEND
+    if !is_shared(t.bends, id) { return node }
+    t.bends.refs[id.to_u64()] -= 1
+    for i in 0..32u64 { if is_new_kid(t, id, i) { t.share_node(t.bends.nodes[id.to_u64()].kids[i]) } }
+    put_node(mut t.bends, t.bends.nodes[id.to_u64()]) ^ BEND
+}
+
+// 分かれ目の中で、深さ depth の束が占める枠の数。
+@inline(always)
+priv fn width(depth: u32, level: u32) -> u64 { 1u64 << (5 * (level + 1) - depth).to_u64() }
+
+priv fn Bend.set_run(mut b: Bend, slot: u64, width: u64, node: u32) {
+    let from = slot / width * width
+    for i in from..from + width { b.kids[i] = node }
+}
+
+// 根から束までの道。
+@derive(Copy)
+priv struct Path { bends: [u32; 6] = [NONE; 6], n: u32 = 0, bunch: u32 = NONE }
+
+// 束までの道にある節を、すべて書き換えてよいものにする。
+@inline
+priv fn Trie.own_path<K: Clone + Storable, V: Clone + Storable>(mut t: Trie<K, V>, mut root: Root, tag: u32) -> Path {
+    let p = Path {}
+    let node = t.own(root.node)
+    root.node = node
+    while node >= BEND {
+        let id = (node ^ BEND).to_u64()
+        let slot = slot_of(tag, p.n)
+        let kid = t.bends.nodes[id].kids[slot]
+        let own = t.own(kid)
+        if own != kid { t.bends.nodes[id].set_run(slot, if own >= BEND { 1 } else { width(t.bunches.nodes[own.to_u64()].depth, p.n) }, own) }
+        p.bends[p.n.to_u64()] = node ^ BEND
+        p.n += 1
+        node = own
+    }
+    p.bunch = node
+    p
+}
+
+/// Puts a value under a key, and returns the one that was there.
+pub fn HashMap.insert<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, move k: K, move v: V) -> Option<V> {
+    if m.now.node == NONE { m.now.node = m.trie.new_bunch(0) }
+    let tag = tag_of(k)
+    let p = m.trie.own_path(mut m.now, tag)
+    let id = p.bunch.to_u64()
+    let at = m.trie.bunches.nodes[id].place(tag, k)
+    if at != ABSENT {
+        m.trie.bunches.nodes[id].keys[at] = move k
+        return .Some(std.mem.replace(mut m.trie.bunches.nodes[id].values[at], move v))
+    }
+    m.trie.bunches.nodes[id].put(tag, move k, move v)
+    m.now.len += 1
+    if m.trie.bunches.nodes[id].keys.len() > ROOM { m.trie.split(mut m.now, p, tag) }
+    .None
+}
+
+@inline
+priv fn Bunch.put<K, V>(mut b: Bunch<K, V>, tag: u32, move k: K, move v: V) {
+    let n = b.keys.len()
+    if n < ROOM { b.tags[n] = tag }
+    b.keys.push(move k)
+    b.values.push(move v)
+}
+
+// あふれた束を、ハッシュの次の 1 ビットで 2 つに分ける。片方に偏ったら続ける。
+priv fn Trie.split<K: Hash + Storable, V: Storable>(mut t: Trie<K, V>, mut root: Root, path: Path, tag: u32) {
+    let (node, n) = (path.bunch, path.n)
+    let bend = if n == 0 { NONE } else { path.bends[n.to_u64() - 1] }
+    loop {
+        let depth = t.bunches.nodes[node.to_u64()].depth
+        if depth == DEEPEST || t.bunches.nodes[node.to_u64()].keys.len() <= ROOM { return }
+        // 占める枠が 1 つなら、下に分かれ目を足す。
+        if depth == 5 * n {
+            let below = put_node(mut t.bends, Bend { kids: [node; 32] })
+            if n == 0 { root.node = below ^ BEND } else { t.bends.nodes[bend.to_u64()].kids[slot_of(tag, n - 1)] = below ^ BEND }
+            bend = below
+            n += 1
+        }
+        let other = t.new_bunch(depth + 1)
+        let half = std.mem.replace(mut t.bunches.nodes[other.to_u64()], bare_bunch())
+        t.bunches.nodes[node.to_u64()].deal(mut half)
+        let is_more = half.keys.len() > ROOM
+        t.bunches.nodes[other.to_u64()] = move half
+        let run = width(depth + 1, n - 1)
+        let slot = slot_of(tag, n - 1) / run
+        // 分けたビットは、tag では 0 とも 1 とも限らない。
+        t.bends.nodes[bend.to_u64()].set_run((slot | 1) * run, run, other)
+        if is_more { node = other }
+    }
+}
+
+priv fn bare_bunch<K, V>() -> Bunch<K, V> { Bunch { depth: 0, tags: [0; 16], keys: [], values: [] } }
+
+// 次のビットが 1 のものを half に移す。
+priv fn Bunch.deal<K: Hash + Storable, V: Storable>(mut b: Bunch<K, V>, mut half: Bunch<K, V>) {
+    let i = b.keys.len()
+    while i > 0 {
+        i -= 1
+        let tag = if i < ROOM { b.tags[i] } else { tag_of(b.keys[i]) }
+        if tag >> (31 - b.depth) & 1 == 1 { match b.take(i) { .Some(item) => half.put(tag, item.0, item.1), .None => () } }
+    }
+    b.depth += 1
+}
+
+// i 番目を取り、最後のものをそこへ移す。
+@inline
+priv fn Bunch.take<K: Hash + Storable, V: Storable>(mut b: Bunch<K, V>, i: u64) -> Option<(K, V)> {
+    let last = b.keys.len() - 1
+    if i < ROOM { b.tags[i] = if last < ROOM { b.tags[last] } else { tag_of(b.keys[last]) } }
+    b.keys.swap(i, last)
+    b.values.swap(i, last)
+    let .Some(k) = b.keys.try_pop() else { return .None }
+    let .Some(v) = b.values.try_pop() else { return .None }
+    .Some((k, v))
+}
+
+/// Takes the value under a key out.
+pub fn HashMap.remove<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, k: K) -> Option<V> {
+    match m.remove_entry(k) { .Some(item) => .Some(item.1), .None => .None }
+}
+pub fn HashMap.remove_entry<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, k: K) -> Option<(K, V)> {
+    if !m.may_have(k) { return .None }
+    let tag = tag_of(k)
+    let p = m.trie.own_path(mut m.now, tag)
+    let at = m.trie.bunches.nodes[p.bunch.to_u64()].place(tag, k)
+    if at == ABSENT { return .None }
+    let item = m.trie.bunches.nodes[p.bunch.to_u64()].take(at)
+    m.now.len -= 1
+    if m.trie.bunches.nodes[p.bunch.to_u64()].keys.len() < FEW { m.trie.close_up(mut m.now, p, tag) }
+    item
+}
+
+// 版があるときは、無いキーのために節を写さないよう、先に確かめる。
+@inline
+priv fn HashMap.may_have<K: Eq + Hash, V>(m: HashMap<K, V>, k: K) -> bool { m.now.node != NONE && (!any_version(m.saved) || m.contains(k)) }
+
+// 減った束を、隣の束と合わせる。束が 1 つになった分かれ目は無くす。
+priv fn Trie.close_up<K: Hash + Clone + Storable, V: Clone + Storable>(mut t: Trie<K, V>, mut root: Root, p: Path, tag: u32) {
+    let (id, n) = (p.bunch.to_u64(), p.n)
+    while n > 0 {
+        let bend = p.bends[n.to_u64() - 1].to_u64()
+        let depth = t.bunches.nodes[id].depth
+        if depth == 5 * (n - 1) {
+            n -= 1
+            if n == 0 { root.node = p.bunch } else { t.bends.nodes[p.bends[n.to_u64() - 1].to_u64()].kids[slot_of(tag, n - 1)] = p.bunch }
+            t.bends.refs[bend] = 0
+            t.bends.free.push(bend.to_u32())
+            continue
+        }
+        let run = width(depth, n - 1)
+        let slot = slot_of(tag, n - 1)
+        let other = t.bends.nodes[bend].kids[slot ^ run]
+        if other >= BEND || t.bunches.nodes[other.to_u64()].depth != depth || t.bunches.nodes[other.to_u64()].keys.len() + t.bunches.nodes[id].keys.len() > FEW { return }
+        let own = t.own(other)
+        let more = std.mem.replace(mut t.bunches.nodes[own.to_u64()], bare_bunch())
+        while more.keys.len() > 0 {
+            let tag = more.tags[more.keys.len() - 1]
+            match more.take(more.keys.len() - 1) { .Some(item) => t.bunches.nodes[id].put(tag, item.0, item.1), .None => () }
+        }
+        t.bunches.nodes[own.to_u64()] = move more
+        t.free_bunch(own)
+        t.bunches.nodes[id].depth -= 1
+        t.bends.nodes[bend].set_run(slot, run * 2, p.bunch)
+    }
+    if t.bunches.nodes[id].keys.is_empty() { t.free_bunch(p.bunch); root = Root {} }
+}
+
+/// Lends the value under a key for a change in place, and says whether there was one. Older versions keep what they had.
+pub fn HashMap.edit<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, k: K, f: |mut V| -> ()) -> bool {
+    if !m.may_have(k) { return false }
+    let tag = tag_of(k)
+    let id = m.trie.own_path(mut m.now, tag).bunch.to_u64()
+    let at = m.trie.bunches.nodes[id].place(tag, k)
+    if at == ABSENT { return false }
+    f(mut m.trie.bunches.nodes[id].values[at])
+    true
+}
+
+/// Calls `f` with every key and value. The order depends on the hashes.
+@inline
+pub fn HashMap.for_each<K, V>(m: HashMap<K, V>, f: |K, V| -> ()) { each_pair(m.trie, m.now.node) { k, v => f(k, v) } }
+@inline
+pub fn HashMapAt.for_each<K, V>(m: HashMapAt<K, V>, f: |K, V| -> ()) { each_pair(m.trie, m.root.node) { k, v => f(k, v) } }
+
+@inline
+priv fn each_pair<K, V>(t: Trie<K, V>, root: u32, f: |K, V| -> ()) {
+    let bunches: Vec<u32> = []
+    t.add_bunches(root, mut bunches)
+    for id in bunches {
+        let (keys, values) = (t.bunches.nodes[id.to_u64()].keys.view_of(), t.bunches.nodes[id.to_u64()].values.view_of())
+        for i in 0..keys.len() { f(keys[i], values[i]) }
+    }
+}
+
+priv fn Trie.add_bunches<K, V>(t: Trie<K, V>, node: u32, mut out: Vec<u32>) {
+    if node == NONE { return }
+    if node < BEND { out.push(node); return }
+    for i in 0..32u64 { if is_new_kid(t, node ^ BEND, i) { t.add_bunches(t.bends.nodes[(node ^ BEND).to_u64()].kids[i], mut out) } }
+}
+
+// b の束のうち、a と分け合っていないもの。
+priv fn Trie.add_own_bunches<K, V>(t: Trie<K, V>, b: u32, a: u32, mut out: Vec<u32>) {
+    if a == b || b == NONE { return }
+    if b < BEND { out.push(b); return }
+    for i in 0..32u64 {
+        if is_new_kid(t, b ^ BEND, i) { t.add_own_bunches(t.bends.nodes[(b ^ BEND).to_u64()].kids[i], if a == NONE || a < BEND { a } else { t.bends.nodes[(a ^ BEND).to_u64()].kids[i] }, mut out) }
+    }
+}
+
+pub fn HashMap.to_vec<K: Clone, V: Clone>(m: HashMap<K, V>) -> Vec<(K, V)> { let out: Vec<(K, V)> = []; each_pair(m.trie, m.now.node) { k, v => out.push((k.clone(), v.clone())) }; out }
+pub fn HashMapAt.to_vec<K: Clone, V: Clone>(m: HashMapAt<K, V>) -> Vec<(K, V)> { let out: Vec<(K, V)> = []; each_pair(m.trie, m.root.node) { k, v => out.push((k.clone(), v.clone())) }; out }
+pub fn HashMap.keys<K: Clone, V>(m: HashMap<K, V>) -> Vec<K> { let out: Vec<K> = []; each_pair(m.trie, m.now.node) { k, _ => out.push(k.clone()) }; out }
+pub fn HashMapAt.keys<K: Clone, V>(m: HashMapAt<K, V>) -> Vec<K> { let out: Vec<K> = []; each_pair(m.trie, m.root.node) { k, _ => out.push(k.clone()) }; out }
+
+/// Is every pair of `a` also in `b`?
+pub fn HashMapAt.is_submap<K: Eq + Hash, V: Eq>(a: HashMapAt<K, V>, b: HashMapAt<K, V>) -> bool {
+    if a.root.len > b.root.len { return false }
+    let bunches: Vec<u32> = []
+    a.trie.add_bunches(a.root.node, mut bunches)
+    for id in bunches {
+        for i in 0..a.trie.bunches.nodes[id.to_u64()].keys.len() {
+            let .Some(v) = pick(b.trie, b.root.node, a.trie.bunches.nodes[id.to_u64()].keys[i]) else { return false }
+            if v != a.trie.bunches.nodes[id.to_u64()].values[i] { return false }
+        }
+    }
+    true
+}
+
+impl<K: Eq + Hash, V: Eq> Eq for HashMapAt<K, V> { fn eq(a: HashMapAt<K, V>, b: HashMapAt<K, V>) -> bool { a.root.len == b.root.len && a.is_submap(b) } }
+impl<K: Eq + Hash, V: Eq> Eq for HashMap<K, V> { fn eq(a: HashMap<K, V>, b: HashMap<K, V>) -> bool { a.now() == b.now() } }
+
+/// Keeps the pairs for which `keep` is true.
+pub fn HashMap.retain<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, keep: |K, V| -> bool) {
+    let gone: Vec<K> = []
+    each_pair(m.trie, m.now.node) { k, v => if !keep(k, v) { gone.push(k.clone()) } }
+    for k in gone { let _ = m.remove(k) }
+}
+
+/// Adds the pairs of a saved version. A key that both have keeps the value of this one.
+pub fn HashMap.union<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, version: Version) fails { NotFound } {
+    let other = find_version(m.saved, version)?
+    // 大きいほうに、小さいほうの、分け合っていないものだけを足す。
+    if m.now.len >= other.len {
+        for item in move m.trie.own_pairs(other.node, m.now.node) { if !m.contains(item.0) { let _ = m.insert(item.0, item.1) } }
+        return
+    }
+    let mine = m.trie.own_pairs(m.now.node, other.node)
+    m.become(other)
+    for item in move mine { let _ = m.insert(item.0, item.1) }
+}
+/// Keeps the keys that a saved version has too.
+pub fn HashMap.intersection<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, version: Version) fails { NotFound } {
+    let other = find_version(m.saved, version)?
+    if other.len < m.now.len / 4 {
+        // ほとんどが消えるなら、残るものだけで作り直す。
+        let kept: Vec<(K, V)> = []
+        for item in move m.trie.own_pairs(other.node, NONE) {
+            let spot = m.trie.spot_of(m.now.node, item.0)
+            if spot.leaf != NONE { kept.push((item.0, m.trie.bunches.nodes[spot.leaf.to_u64()].values[spot.at.to_u64()].clone())) }
+        }
+        m.clear()
+        for item in move kept { let _ = m.insert(item.0, item.1) }
+        return
+    }
+    for item in move m.trie.own_pairs(m.now.node, other.node) { if !(pick(m.trie, other.node, item.0) is .Some(_)) { let _ = m.remove(item.0) } }
+}
+/// Keeps the keys that a saved version doesn't have.
+pub fn HashMap.difference<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, version: Version) fails { NotFound } {
+    let other = find_version(m.saved, version)?
+    if other.len <= m.now.len { for item in move m.trie.own_pairs(other.node, NONE) { let _ = m.remove(item.0) }; return }
+    for item in move m.trie.own_pairs(m.now.node, NONE) { if pick(m.trie, other.node, item.0) is .Some(_) { let _ = m.remove(item.0) } }
+}
+/// Keeps the keys that only one of the two has.
+pub fn HashMap.symmetric_difference<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, version: Version) fails { NotFound } {
+    let other = find_version(m.saved, version)?
+    let less = if other.len <= m.now.len { m.trie.own_pairs(other.node, NONE) } else { let mine = m.trie.own_pairs(m.now.node, NONE); m.become(other); mine }
+    for item in move less { if m.remove(item.0) is .None { let _ = m.insert(item.0, item.1) } }
+}
+/// Adds the pairs of a saved version. For a key that both have, `f` gets the two values and gives the one to keep.
+pub fn HashMap.union_with<K: Eq + Hash + Clone + Storable, V: Clone + Storable>(mut m: HashMap<K, V>, version: Version, f: |K, V, V| -> V) fails { NotFound } {
+    let more = m.at(version)?.to_vec()
+    for item in move more {
+        let v = match m.get_view(item.0) { .Some(mine) => f(item.0, mine, item.1), .None => item.1.clone() }
+        let _ = m.insert(item.0, move v)
+    }
+}
+
+// a と分け合っていない束にある対を写す。a が NONE なら全部。
+priv fn Trie.own_pairs<K: Clone, V: Clone>(t: Trie<K, V>, b: u32, a: u32) -> Vec<(K, V)> {
+    let (bunches, out): (Vec<u32>, Vec<(K, V)>) = ([], [])
+    t.add_own_bunches(b, a, mut bunches)
+    for id in bunches { for i in 0..t.bunches.nodes[id.to_u64()].keys.len() { out.push((t.bunches.nodes[id.to_u64()].keys[i].clone(), t.bunches.nodes[id.to_u64()].values[i].clone())) } }
+    out
+}
+
+/// Calls `f` with what changed from one version to another, in no order of its own. Parts that the two share are skipped.
+@inline
+pub fn HashMap.diff<K: Eq + Hash, V: Eq>(m: HashMap<K, V>, from: Version, to: Version, f: |Change<K, V>| -> ()) fails { NotFound } {
+    let found = m.trie.changes(find_version(m.saved, from)?.node, find_version(m.saved, to)?.node)
+    for pair in found {
+        let (old, new) = (m.trie.item(pair.0), m.trie.item(pair.1))
+        f(match (old, new) {
+            (.Some(a), .Some(b)) => .Changed(b.0, a.1, b.1)
+            (.Some(a), .None) => .Removed(a.0, a.1)
+            (.None, .Some(b)) => .Added(b.0, b.1)
+            _ => continue
+        })
+    }
+}
+
+priv fn Trie.changes<K: Eq + Hash, V: Eq>(t: Trie<K, V>, a: u32, b: u32) -> Vec<(Spot, Spot)> {
+    let (old, new, out): (Vec<u32>, Vec<u32>, Vec<(Spot, Spot)>) = ([], [], [])
+    t.add_own_bunches(a, b, mut old)
+    t.add_own_bunches(b, a, mut new)
+    for id in old {
+        for i in 0..t.bunches.nodes[id.to_u64()].keys.len() {
+            let (one, other) = (Spot { leaf: id, at: i.to_u32() }, t.spot_of(b, t.bunches.nodes[id.to_u64()].keys[i]))
+            if other.leaf == NONE || t.bunches.nodes[id.to_u64()].values[i] != t.bunches.nodes[other.leaf.to_u64()].values[other.at.to_u64()] { out.push((one, other)) }
+        }
+    }
+    for id in new { for i in 0..t.bunches.nodes[id.to_u64()].keys.len() { if t.spot_of(a, t.bunches.nodes[id.to_u64()].keys[i]).leaf == NONE { out.push((Spot {}, Spot { leaf: id, at: i.to_u32() })) } } }
+    out
+}
+
+priv fn Trie.spot_of<K: Eq + Hash, V>(t: Trie<K, V>, root: u32, k: K) -> Spot {
+    if root == NONE { return Spot {} }
+    let tag = tag_of(k)
+    let id = t.bunch_of(root, tag)
+    let at = t.bunches.nodes[id.to_u64()].place(tag, k)
+    if at == ABSENT { Spot {} } else { Spot { leaf: id, at: at.to_u32() } }
+}
+
+@inline
+priv fn Trie.item<K, V>(t: Trie<K, V>, s: Spot) -> Option<(view K, view V)> from { t } {
+    let (id, at) = (s.leaf.to_u64(), s.at.to_u64())
+    if s.leaf == NONE { return .None }
+    let item = t.bunches.nodes[id].item(at)
+    .Some(item)
+}
+@inline
+priv fn Bunch.item<K, V>(b: Bunch<K, V>, at: u64) -> (view K, view V) from { b } { (b.keys[at], b.values[at]) }
+
+/// A set that finds its items by their hash. It has no order of its own.
+pub struct HashSet<T> { priv map: HashMap<T, ()> }
+
+/// A hash set as it was in one of its versions, or as it is now.
+pub struct HashSetAt<T> { priv map: HashMapAt<T, ()> }
+
+pub fn HashSet.new<T>() -> HashSet<T> { HashSet { map: HashMap.new() } }
+pub fn HashSet.from_vec<T: Eq + Hash + Clone + Storable>(move items: Vec<T>) -> HashSet<T> {
+    let s: HashSet<T> = HashSet.new()
+    for x in move items { let _ = s.insert(x) }
+    s
+}
+
+@inline
+pub fn HashSet.now<T>(s: HashSet<T>) -> HashSetAt<T> from { s } { HashSetAt { map: s.map.now() } }
+pub fn HashSet.save<T>(mut s: HashSet<T>) -> Version { s.map.save() }
+pub fn HashSet.at<T>(s: HashSet<T>, version: Version) -> HashSetAt<T> from { s } fails { NotFound } { HashSetAt { map: s.map.at(version)? } }
+pub fn HashSet.restore<T>(mut s: HashSet<T>, version: Version) fails { NotFound } { s.map.restore(version)? }
+pub fn HashSet.forget<T>(mut s: HashSet<T>, version: Version) -> bool { s.map.forget(version) }
+pub fn HashSet.clear<T>(mut s: HashSet<T>) { s.map.clear() }
+
+pub fn HashSet.len<T>(s: HashSet<T>) -> u64 { s.map.len() }
+pub fn HashSetAt.len<T>(s: HashSetAt<T>) -> u64 { s.map.len() }
+pub fn HashSet.is_empty<T>(s: HashSet<T>) -> bool { s.map.is_empty() }
+pub fn HashSetAt.is_empty<T>(s: HashSetAt<T>) -> bool { s.map.is_empty() }
+pub fn HashSet.contains<T: Eq + Hash>(s: HashSet<T>, x: T) -> bool { s.map.contains(x) }
+pub fn HashSetAt.contains<T: Eq + Hash>(s: HashSetAt<T>, x: T) -> bool { s.map.contains(x) }
+/// Calls `f` with every item. The order depends on the hashes.
+@inline
+pub fn HashSet.for_each<T>(s: HashSet<T>, f: |T| -> ()) { s.map.for_each() { x, _ => f(x) } }
+@inline
+pub fn HashSetAt.for_each<T>(s: HashSetAt<T>, f: |T| -> ()) { s.map.for_each() { x, _ => f(x) } }
+pub fn HashSet.to_vec<T: Clone>(s: HashSet<T>) -> Vec<T> { s.map.keys() }
+pub fn HashSetAt.to_vec<T: Clone>(s: HashSetAt<T>) -> Vec<T> { s.map.keys() }
+
+/// Puts an item in, and says whether it is new.
+pub fn HashSet.insert<T: Eq + Hash + Clone + Storable>(mut s: HashSet<T>, move x: T) -> bool { s.map.insert(move x, ()) is .None }
+/// Takes an item out, and says whether it was there.
+pub fn HashSet.remove<T: Eq + Hash + Clone + Storable>(mut s: HashSet<T>, x: T) -> bool { s.map.remove(x) is .Some(_) }
+/// Keeps the items for which `keep` is true.
+pub fn HashSet.retain<T: Eq + Hash + Clone + Storable>(mut s: HashSet<T>, keep: |T| -> bool) { s.map.retain() { x, _ => keep(x) } }
+
+/// Adds the items of a saved version.
+pub fn HashSet.union<T: Eq + Hash + Clone + Storable>(mut s: HashSet<T>, version: Version) fails { NotFound } { s.map.union(version)? }
+/// Keeps the items that a saved version has too.
+pub fn HashSet.intersection<T: Eq + Hash + Clone + Storable>(mut s: HashSet<T>, version: Version) fails { NotFound } { s.map.intersection(version)? }
+/// Keeps the items that a saved version doesn't have.
+pub fn HashSet.difference<T: Eq + Hash + Clone + Storable>(mut s: HashSet<T>, version: Version) fails { NotFound } { s.map.difference(version)? }
+/// Keeps the items that only one of the two has.
+pub fn HashSet.symmetric_difference<T: Eq + Hash + Clone + Storable>(mut s: HashSet<T>, version: Version) fails { NotFound } { s.map.symmetric_difference(version)? }
+/// Is every item of `a` also in `b`?
+pub fn HashSetAt.is_subset<T: Eq + Hash>(a: HashSetAt<T>, b: HashSetAt<T>) -> bool { a.map.is_submap(b.map) }
+
+/// Calls `f` with what changed from one version to another, in no order of its own: the item, and whether it is new.
+@inline
+pub fn HashSet.diff<T: Eq + Hash>(s: HashSet<T>, from: Version, to: Version, f: |T, bool| -> ()) fails { NotFound } {
+    s.map.diff(from, to) { change => f(match change { .Added(x, _) => x, .Removed(x, _) => x, .Changed(x, _, _) => x }, change is .Added(_, _)) }?
+}
+
+impl<T: Eq + Hash> Eq for HashSetAt<T> { fn eq(a: HashSetAt<T>, b: HashSetAt<T>) -> bool { a.map == b.map } }
+impl<T: Eq + Hash> Eq for HashSet<T> { fn eq(a: HashSet<T>, b: HashSet<T>) -> bool { a.map == b.map } }

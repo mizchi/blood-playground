@@ -7,6 +7,7 @@ mod formats;
 mod indexes;
 mod input;
 mod media;
+mod persistent;
 mod strings;
 mod structures;
 mod structs;
@@ -267,7 +268,7 @@ fn main() {
     let samples = args.next().and_then(|n| n.parse().ok()).expect("samples");
     let only: Vec<String> = args.collect();
     if checking {
-        for one in structs::checks().into_iter().chain(indexes::checks()) {
+        for one in structs::checks().into_iter().chain(indexes::checks()).chain(persistent::checks()) {
             let package = one.name.split('.').next().unwrap();
             if only.is_empty() || only.iter().any(|o| o == package || o == one.name) {
                 println!("{}", verify(&one, samples as usize));
@@ -275,7 +276,7 @@ fn main() {
         }
         return;
     }
-    for bench in [basic::all(), crypto::all(), data::all(), formats::all(), strings::all(), structs::all(), indexes::all(), structures::all(), media::all(), web::all()].into_iter().flatten() {
+    for bench in [basic::all(), crypto::all(), data::all(), formats::all(), strings::all(), structs::all(), indexes::all(), structures::all(), persistent::all(), media::all(), web::all()].into_iter().flatten() {
         let package = bench.name.split('.').next().unwrap();
         if only.is_empty() || only.iter().any(|o| o == package || o == bench.name) {
             println!("{}", measure(&bench, samples));
