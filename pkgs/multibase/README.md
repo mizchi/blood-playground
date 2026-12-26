@@ -51,10 +51,10 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `base32` | Encode 64 KiB | `multibase` 0.9.3 | 1.55 |
-| `base32_decode` | Decode 102 KiB of text | `multibase` 0.9.3 | 2.14 |
-| `base62` | 1,000 numbers | `base62` 2.3.0 | 2.42 |
-| `varint` | Write and read 10,000 numbers | `unsigned-varint` 0.8.0 | 1.44 |
+| `base32` | Encode 64 KiB | `multibase` 0.9.3 | 1.52 |
+| `base32_decode` | Decode 102 KiB of text | `multibase` 0.9.3 | 2.13 |
+| `base62` | 1,000 numbers | `base62` 2.3.0 | 2.45 |
+| `varint` | Write and read 10,000 numbers | `unsigned-varint` 0.8.0 | 1.50 |
 <!-- /speed -->
 
 ## Licence

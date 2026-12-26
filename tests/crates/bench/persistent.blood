@@ -5,7 +5,7 @@ namespace oracle.bench
 priv struct Change { op: u64, many: u64, at: u64, x: u64 }
 priv fn change(i: Input, x: u64) -> Change { Change { op: x & 255, many: (x >> 8 & 0xffff) % i.n, at: x >> 24 & 0xffff, x: x >> 40 } }
 
-priv fn listed(n: u64) -> persistent.List<u64> { persistent.List.from_vec(Vec.from_fn(n) { k => k }) }
+priv fn numbered(n: u64) -> persistent.List<u64> { persistent.List.from_vec(Vec.from_fn(n) { k => k }) }
 
 fn persistent(op: str, i: [Input], mut c: Clock, mut o: Out) -> bool {
     match op {
@@ -17,18 +17,18 @@ fn persistent(op: str, i: [Input], mut c: Clock, mut o: Out) -> bool {
             while l.pop_front() is .Some(x) { sum = mix(sum, x) }
             sum
         })
-        "persistent.list_get" => o.num(time(mut c, [(listed(100000), i[0].xs.clone())]) { p =>
+        "persistent.list_get" => o.num(time(mut c, [(numbered(100000), i[0].xs.clone())]) { p =>
             let sum = 0u64
             for x in p.1 { sum = mix(sum, match p.0.get_view(x) { .Some(y) => y.to_owned(), .None => 0 }) }
             sum
         })
-        "persistent.list_edit" => o.nums(time(mut c, [(listed(20000), i[0].xs.clone())]) { p =>
+        "persistent.list_edit" => o.nums(time(mut c, [(numbered(20000), i[0].xs.clone())]) { p =>
             let l = p.0.clone()
             for k in 0..1000 { l.insert(p.1[2 * k], p.1[2 * k + 1]); let _ = l.remove(p.1[2 * k + 1]) }
             l
         }.to_vec())
         "persistent.list_versions" => {
-            let (l, all) = time(mut c, [(listed(20000), i[0].xs.clone())]) { p =>
+            let (l, all) = time(mut c, [(numbered(20000), i[0].xs.clone())]) { p =>
                 let l = p.0.clone()
                 let all: Vec<persistent.Version> = Vec.with_capacity(p.1.len())
                 for x in p.1 { all.push(l.save()); let _ = l.set(x, x + 1) }
@@ -38,7 +38,7 @@ fn persistent(op: str, i: [Input], mut c: Clock, mut o: Out) -> bool {
             o.nums(l.to_vec())
         }
         "persistent.list_join" => {
-            let .Ok(l) = try time(mut c, [(listed(20000), i[0].xs.clone())]) { p =>
+            let .Ok(l) = try time(mut c, [(numbered(20000), i[0].xs.clone())]) { p =>
                 let l = p.0.clone()
                 for x in p.1 { let r = l.split_off(x); let left = l.save(); l.restore(r)?; l.append(left)?; let _ = l.forget(r); let _ = l.forget(left) }
                 l

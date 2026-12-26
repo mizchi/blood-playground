@@ -15,279 +15,288 @@ just crates-bench --check 1000 # do not measure: compare the data structures on 
 
 ## Results
 
-Intel Xeon 2.80 GHz (a virtual machine with 4 cores), Ubuntu 24.04, Blood 0.0.23, Rust 1.97.0. Times are for one pass over the input. "Ratio" is the time of the original divided by the time of the port: **above 1 the port is faster, below 1 it is slower**.
+Intel Xeon 2.30 GHz (a virtual machine with 4 cores), Ubuntu 24.04, Blood 0.0.23, Rust 1.98.0. Times are for one pass over the input. "Ratio" is the time of the original divided by the time of the port: **above 1 the port is faster, below 1 it is slower**.
 
 <!-- results -->
-261 scenes from 149 packages. The port is more than 1.1 times as fast in 168, about the same in 59, and slower in 34, of which 5 are more than 5 times slower. The median ratio is 1.32.
+270 scenes from 154 packages. The port is more than 1.1 times as fast in 172, about the same in 62, and slower in 36, of which 5 are more than 5 times slower. The median ratio is 1.32.
 
 | Package and scene | What is measured | Original | Its time | Port | Ratio |
 | --- | --- | --- | ---: | ---: | ---: |
-| [`aes`](../pkgs/aes) `ctr` | AES-128-CTR of 64 KiB | `aes` 0.9.4 | 8.14 µs | 68.5 µs | 0.12 |
-| [`aho_corasick`](../pkgs/aho_corasick) `build` | Build a finder for 4,000 paths | `daachorse` 5.1.0 | 5.79 ms | 5.29 ms | 1.09 |
-| [`aho_corasick`](../pkgs/aho_corasick) `chars` | Find 500 words in 100 KB of Japanese | `daachorse` 5.1.0 | 278 µs | 310 µs | 0.90 |
-| [`aho_corasick`](../pkgs/aho_corasick) `find` | Find 500 words in 100 KB of English | `daachorse` 5.1.0 | 400 µs | 444 µs | 0.90 |
-| [`aho_corasick`](../pkgs/aho_corasick) `rare` | Find 20 rare words in 100 KB of English | `daachorse` 5.1.0 | 59.4 µs | 41.2 µs | 1.44 |
-| [`approx`](../pkgs/approx) `near` | Compare 5,000 pairs | `approx` 0.5.1 | 10.4 µs | 8.61 µs | 1.20 |
-| [`arraydeque`](../pkgs/arraydeque) `queue` | 10,000 pushes and pops at both ends | `arraydeque` 0.5.1 | 65.1 µs | 73.1 µs | 0.89 |
-| [`atlas`](../pkgs/atlas) `allocate` | Place 500 rectangles in 1024 x 1024 | `etagere` 0.3.1 | 14.2 µs | 10.7 µs | 1.33 |
-| [`bech32`](../pkgs/bech32) `decode` | 200 keys of 32 bytes | `bech32` 0.12.0 | 90.5 µs | 46.1 µs | 1.96 |
-| [`bech32`](../pkgs/bech32) `encode` | 200 keys of 32 bytes | `bech32` 0.12.0 | 68.9 µs | 31.2 µs | 2.21 |
-| [`bidi`](../pkgs/bidi) `levels` | 64 KiB of Hebrew, Arabic and English | `unicode-bidi` 0.3.18 | 2.43 ms | 1.40 ms | 1.73 |
-| [`bimap`](../pkgs/bimap) `insert` | Insert 5,000 pairs, look each up both ways | `bimap` 0.6.3 | 791 µs | 96.7 µs | 8.18 |
-| [`bincode`](../pkgs/bincode) `postcard` | Write 1,000 records | `postcard` 1.2.0 | 38.1 µs | 21.7 µs | 1.76 |
-| [`bincode`](../pkgs/bincode) `read` | 1,000 records in the standard format of version 2 | `bincode` 2.0.1 | 89.5 µs | 63.0 µs | 1.42 |
-| [`bincode`](../pkgs/bincode) `write` | 1,000 records in the standard format of version 2 | `bincode` 2.0.1 | 13.6 µs | 17.3 µs | 0.79 |
-| [`bip39`](../pkgs/bip39) `encode` | 200 phrases of 24 words | `bip39` 3.0.0 | 113 µs | 24.9 µs | 4.54 |
-| [`bip39`](../pkgs/bip39) `seed` | One seed, 2,048 rounds of HMAC-SHA-512 | `bip39` 3.0.0 | 871 µs | 801 µs | 1.09 |
-| [`bit_packing`](../pkgs/bit_packing) `pack` | Pack 10,240 numbers in rising order | `bitpacking` 0.9.3 | 3.11 µs | 2.89 µs | 1.08 |
-| [`bit_packing`](../pkgs/bit_packing) `unpack` | Unpack 10,240 numbers in rising order | `bitpacking` 0.9.3 | 2.37 µs | 2.15 µs | 1.10 |
-| [`bit_vec`](../pkgs/bit_vec) `logic` | Or, and, xor and count of 100,000 bits | `bit-vec` 0.8.0 | 1.65 µs | 1.29 µs | 1.28 |
-| [`bit_vec`](../pkgs/bit_vec) `push` | Push 20,000 bits and set 5,000 | `bit-vec` 0.8.0 | 36.7 µs | 21.9 µs | 1.67 |
-| [`bit_vec`](../pkgs/bit_vec) `read` | Read 100,000 bits one by one | `bit-vec` 0.8.0 | 65.2 µs | 61.6 µs | 1.06 |
-| [`blowfish`](../pkgs/blowfish) `bcrypt` | bcrypt with cost 5 | `bcrypt` 0.19.3 | 1.83 ms | 1.87 ms | 0.98 |
-| [`blowfish`](../pkgs/blowfish) `cbc` | Blowfish-CBC of 64 KiB | `blowfish` 0.10.0 | 508 µs | 501 µs | 1.01 |
-| [`bm25`](../pkgs/bm25) `search` | 20 searches among 300 documents | `bm25` 2.3.2 | 2.03 ms | 698 µs | 2.90 |
-| [`borsh`](../pkgs/borsh) `read` | 1,000 records | `borsh` 1.9.0 | 84.6 µs | 31.3 µs | 2.70 |
-| [`borsh`](../pkgs/borsh) `write` | 1,000 records | `borsh` 1.9.0 | 8.13 µs | 12.0 µs | 0.68 |
-| [`bs58`](../pkgs/bs58) `decode` | 200 keys of 32 bytes | `bs58` 0.5.1 | 72.6 µs | 21.6 µs | 3.37 |
-| [`bs58`](../pkgs/bs58) `encode` | 200 keys of 32 bytes | `bs58` 0.5.1 | 156 µs | 100 µs | 1.56 |
-| [`bson`](../pkgs/bson) `decode` | 300 records | `bson` 3.1.0 | 471 µs | 166 µs | 2.84 |
-| [`bson`](../pkgs/bson) `encode` | 300 records | `bson` 3.1.0 | 48.1 µs | 44.1 µs | 1.09 |
-| [`bzip2`](../pkgs/bzip2) `compress` | 128 KiB of English text, level 9 | `bzip2` 0.6.1 | 7.83 ms | 5.90 ms | 1.33 |
-| [`bzip2`](../pkgs/bzip2) `decompress` | 128 KiB of English text | `bzip2` 0.6.1 | 1.97 ms | 1.87 ms | 1.05 |
-| [`caseless`](../pkgs/caseless) `compatibility` | Compare 8 KiB with its upper case | `caseless` 0.2.2 | 531 µs | 426 µs | 1.25 |
-| [`caseless`](../pkgs/caseless) `fold` | 64 KiB in many scripts | `caseless` 0.2.2 | 502 µs | 412 µs | 1.22 |
-| [`cassowary`](../pkgs/cassowary) `layout` | A row of 30 boxes, resized 20 times | `cassowary` 0.3.0 | 1.02 ms | 400 µs | 2.56 |
-| [`cesu8`](../pkgs/cesu8) `decode` | 64 KiB in many scripts | `cesu8` 1.1.0 | 113 µs | 24.4 µs | 4.62 |
-| [`cesu8`](../pkgs/cesu8) `encode` | 64 KiB in many scripts | `cesu8` 1.1.0 | 128 µs | 70.5 µs | 1.81 |
-| [`cfb`](../pkgs/cfb) `read` | 40 streams, 105 KiB | `cfb` 0.17.0 | 60.5 µs | 35.9 µs | 1.68 |
-| [`cipher`](../pkgs/cipher) `cbc_decrypt` | AES-256-CBC of 64 KiB | `cbc` 0.2.1 | 7.56 µs | 89.7 µs | 0.08 |
-| [`cipher`](../pkgs/cipher) `cbc_encrypt` | AES-256-CBC of 64 KiB | `cbc` 0.2.1 | 54.5 µs | 345 µs | 0.16 |
-| [`cipher`](../pkgs/cipher) `ccm` | AES-128-CCM of 64 KiB | `ccm` 0.6.1 | 53.3 µs | 252 µs | 0.21 |
-| [`cipher`](../pkgs/cipher) `cmac` | AES-128-CMAC of 64 KiB | `cmac` 0.8.0 | 36.4 µs | 228 µs | 0.16 |
-| [`cipher`](../pkgs/cipher) `key_wrap` | Wrap 200 keys of 32 bytes | `aes-kw` 0.3.1 | 73.0 µs | 310 µs | 0.24 |
-| [`cityhash`](../pkgs/cityhash) `128` | 64 KiB, version 1.1.0 | `cityhash-rs` 1.0.1 | 3.60 µs | 3.48 µs | 1.03 |
-| [`cobs`](../pkgs/cobs) `decode` | 64 KiB | `cobs` 0.5.1 | 64.8 µs | 31.4 µs | 2.07 |
-| [`cobs`](../pkgs/cobs) `encode` | 64 KiB | `cobs` 0.5.1 | 40.4 µs | 12.6 µs | 3.20 |
-| [`color_quant`](../pkgs/color_quant) `learn` | 256 colours for 128 x 128 pixels | `color_quant` 1.1.0 | 1.04 ms | 778 µs | 1.33 |
-| [`complex`](../pkgs/complex) `arithmetic` | 10,000 steps of z * w + c, then a division | `num-complex` 0.4.6 | 89.9 µs | 91.9 µs | 0.98 |
-| [`complex`](../pkgs/complex) `exp` | exp and ln of 1,000 numbers | `num-complex` 0.4.6 | 47.1 µs | 55.0 µs | 0.86 |
-| [`crc`](../pkgs/crc) `16` | CRC-16/XMODEM of 64 KiB | `crc` 3.4.0 | 167 µs | 38.1 µs | 4.38 |
-| [`crc`](../pkgs/crc) `32` | CRC-32/ISO-HDLC of 64 KiB | `crc` 3.4.0 | 136 µs | 33.9 µs | 4.02 |
-| [`css`](../pkgs/css) `parse` | 600 rules, 100 KiB | `cssparser` 0.37.0 | 1.08 ms | 1.08 ms | 1.00 |
-| [`css`](../pkgs/css) `tokenize` | 600 rules, 100 KiB | `cssparser` 0.37.0 | 943 µs | 821 µs | 1.15 |
-| [`cvss`](../pkgs/cvss) `score` | 500 vectors | `cvss` 3.0.0 | 217 µs | 72.9 µs | 2.98 |
-| [`data_url`](../pkgs/data_url) `parse` | 64 KiB in base64 | `data-url` 0.3.2 | 99.2 µs | 13.5 µs | 7.33 |
-| [`ddsketch`](../pkgs/ddsketch) `add` | Add 10,000 numbers, read 4 quantiles | `sketches-ddsketch` 0.4.2 | 61.4 µs | 60.5 µs | 1.01 |
-| [`demangle`](../pkgs/demangle) `demangle` | 1,000 symbols, old and new | `rustc-demangle` 0.1.28 | 320 µs | 256 µs | 1.25 |
-| [`des`](../pkgs/des) `triple_cbc` | 3DES-CBC of 16 KiB | `des` 0.9.0 | 1.30 ms | 980 µs | 1.32 |
-| [`deunicode`](../pkgs/deunicode) `ascii` | 64 KiB in many scripts | `deunicode` 1.6.2 | 238 µs | 176 µs | 1.35 |
-| [`diagnostic`](../pkgs/diagnostic) `render` | One error with 3 labels in 40 lines | `annotate-snippets` 0.12.18 | 4.34 µs | 4.34 µs | 1.00 |
-| [`distr`](../pkgs/distr) `gamma` | 10,000 numbers | `rand_distr` 0.6.0 | 46.1 µs | 52.6 µs | 0.88 |
-| [`distr`](../pkgs/distr) `normal` | 10,000 numbers | `rand_distr` 0.6.0 | 21.3 µs | 21.5 µs | 0.99 |
-| [`double_array`](../pkgs/double_array) `build` | Build a double array of 4,000 paths | `yada` 0.7.0 | 34.2 ms | 3.88 ms | 8.82 |
-| [`double_array`](../pkgs/double_array) `get` | Look up 4,000 paths | `yada` 0.7.0 | 170 µs | 173 µs | 0.98 |
-| [`double_array`](../pkgs/double_array) `prefixes` | Find the words at every place of 10 kB of text | `yada` 0.7.0 | 65.4 µs | 38.0 µs | 1.72 |
-| [`ego_tree`](../pkgs/ego_tree) `build` | Append 5,000 nodes to parents all over the tree | `ego-tree` 0.11.1 | 59.1 µs | 74.4 µs | 0.79 |
-| [`ego_tree`](../pkgs/ego_tree) `move` | Move 5,000 nodes under the root | `ego-tree` 0.11.1 | 38.2 µs | 41.1 µs | 0.93 |
-| [`ego_tree`](../pkgs/ego_tree) `walk` | Visit 5,000 nodes in order | `ego-tree` 0.11.1 | 34.8 µs | 39.3 µs | 0.88 |
-| [`email`](../pkgs/email) `parse` | 1,000 addresses | `email_address` 0.2.10 | 289 µs | 86.3 µs | 3.35 |
-| [`encoding`](../pkgs/encoding) `latin_decode` | 64 KiB of windows-1252 | `encoding_rs` 0.8.44 | 22.8 µs | 20.0 µs | 1.14 |
-| [`encoding`](../pkgs/encoding) `sjis_decode` | 48 KiB of Japanese in Shift_JIS | `encoding_rs` 0.8.44 | 120 µs | 87.0 µs | 1.38 |
-| [`encoding`](../pkgs/encoding) `sjis_encode` | 64 KiB of Japanese to Shift_JIS | `encoding_rs` 0.8.44 | 655 µs | 161 µs | 4.06 |
-| [`fax`](../pkgs/fax) `decode` | 512 x 400 pixels, Group 4 | `fax` 0.2.7 | 768 µs | 316 µs | 2.43 |
-| [`fax`](../pkgs/fax) `encode` | 512 x 400 pixels, Group 4 | `fax` 0.2.7 | 777 µs | 364 µs | 2.13 |
-| [`fst`](../pkgs/fst) `build` | Build a map of 4,000 paths | `fst` 0.4.7 | 2.55 ms | 1.03 ms | 2.48 |
-| [`fst`](../pkgs/fst) `fuzzy` | Find 5 words within 2 changes among 4,000 paths | `fst` 0.4.7 | 48.1 µs | 62.9 µs | 0.76 |
-| [`fst`](../pkgs/fst) `get` | Look up 4,000 paths | `fst` 0.4.7 | 890 µs | 1.23 ms | 0.72 |
-| [`fst`](../pkgs/fst) `stream` | Go through a map of 4,000 paths | `fst` 0.4.7 | 701 µs | 613 µs | 1.14 |
-| [`fst`](../pkgs/fst) `union` | Merge three maps of 2,000 paths | `fst` 0.4.7 | 1.57 ms | 1.22 ms | 1.29 |
-| [`fuse_filter`](../pkgs/fuse_filter) `build` | Build a filter of 50,000 numbers | `xorf` 0.13.0 | 966 µs | 1.19 ms | 0.82 |
-| [`fuse_filter`](../pkgs/fuse_filter) `contains` | Ask for 50,000 numbers | `xorf` 0.13.0 | 135 µs | 136 µs | 0.99 |
-| [`gcm_siv`](../pkgs/gcm_siv) `seal` | AES-256-GCM-SIV of 64 KiB | `aes-gcm-siv` 0.12.1 | 14.6 µs | 111 µs | 0.13 |
-| [`graphql`](../pkgs/graphql) `parse` | 150 queries, 30 KiB | `graphql-parser` 0.4.1 | 987 µs | 322 µs | 3.06 |
-| [`graphql`](../pkgs/graphql) `print` | 150 queries, 30 KiB | `graphql-parser` 0.4.1 | 29.3 µs | 30.5 µs | 0.96 |
-| [`grid`](../pkgs/grid) `insert` | Insert 20 columns and 20 rows, take 20 away | `grid` 0.18.0 | 365 µs | 424 µs | 0.86 |
-| [`grid`](../pkgs/grid) `turn` | Turn a grid of 100 by 80 and flip it | `grid` 0.18.0 | 4.97 µs | 9.05 µs | 0.55 |
+| [`aes`](../pkgs/aes) `ctr` | AES-128-CTR of 64 KiB | `aes` 0.9.4 | 9.25 µs | 67.3 µs | 0.14 |
+| [`aho_corasick`](../pkgs/aho_corasick) `build` | Build a finder for 4,000 paths | `daachorse` 5.1.0 | 6.27 ms | 5.45 ms | 1.15 |
+| [`aho_corasick`](../pkgs/aho_corasick) `chars` | Find 500 words in 100 KB of Japanese | `daachorse` 5.1.0 | 284 µs | 311 µs | 0.91 |
+| [`aho_corasick`](../pkgs/aho_corasick) `find` | Find 500 words in 100 KB of English | `daachorse` 5.1.0 | 396 µs | 450 µs | 0.88 |
+| [`aho_corasick`](../pkgs/aho_corasick) `rare` | Find 20 rare words in 100 KB of English | `daachorse` 5.1.0 | 53.1 µs | 41.7 µs | 1.27 |
+| [`approx`](../pkgs/approx) `near` | Compare 5,000 pairs | `approx` 0.5.1 | 9.84 µs | 8.25 µs | 1.19 |
+| [`arraydeque`](../pkgs/arraydeque) `queue` | 10,000 pushes and pops at both ends | `arraydeque` 0.5.1 | 50.7 µs | 76.1 µs | 0.67 |
+| [`atlas`](../pkgs/atlas) `allocate` | Place 500 rectangles in 1024 x 1024 | `etagere` 0.3.1 | 14.2 µs | 11.0 µs | 1.29 |
+| [`bech32`](../pkgs/bech32) `decode` | 200 keys of 32 bytes | `bech32` 0.12.0 | 91.6 µs | 46.4 µs | 1.97 |
+| [`bech32`](../pkgs/bech32) `encode` | 200 keys of 32 bytes | `bech32` 0.12.0 | 69.4 µs | 31.2 µs | 2.23 |
+| [`bidi`](../pkgs/bidi) `levels` | 64 KiB of Hebrew, Arabic and English | `unicode-bidi` 0.3.18 | 2.48 ms | 1.41 ms | 1.75 |
+| [`bimap`](../pkgs/bimap) `insert` | Insert 5,000 pairs, look each up both ways | `bimap` 0.6.3 | 799 µs | 92.5 µs | 8.64 |
+| [`bincode`](../pkgs/bincode) `postcard` | Write 1,000 records | `postcard` 1.2.0 | 38.5 µs | 22.0 µs | 1.75 |
+| [`bincode`](../pkgs/bincode) `read` | 1,000 records in the standard format of version 2 | `bincode` 2.0.1 | 89.5 µs | 63.8 µs | 1.40 |
+| [`bincode`](../pkgs/bincode) `write` | 1,000 records in the standard format of version 2 | `bincode` 2.0.1 | 15.0 µs | 18.0 µs | 0.83 |
+| [`bip39`](../pkgs/bip39) `encode` | 200 phrases of 24 words | `bip39` 3.0.0 | 111 µs | 23.7 µs | 4.68 |
+| [`bip39`](../pkgs/bip39) `seed` | One seed, 2,048 rounds of HMAC-SHA-512 | `bip39` 3.0.0 | 833 µs | 785 µs | 1.06 |
+| [`bit_packing`](../pkgs/bit_packing) `pack` | Pack 10,240 numbers in rising order | `bitpacking` 0.9.3 | 3.08 µs | 2.91 µs | 1.06 |
+| [`bit_packing`](../pkgs/bit_packing) `unpack` | Unpack 10,240 numbers in rising order | `bitpacking` 0.9.3 | 2.41 µs | 2.22 µs | 1.09 |
+| [`bit_vec`](../pkgs/bit_vec) `logic` | Or, and, xor and count of 100,000 bits | `bit-vec` 0.8.0 | 1.63 µs | 1.31 µs | 1.25 |
+| [`bit_vec`](../pkgs/bit_vec) `push` | Push 20,000 bits and set 5,000 | `bit-vec` 0.8.0 | 42.4 µs | 23.2 µs | 1.83 |
+| [`bit_vec`](../pkgs/bit_vec) `read` | Read 100,000 bits one by one | `bit-vec` 0.8.0 | 65.4 µs | 61.6 µs | 1.06 |
+| [`blowfish`](../pkgs/blowfish) `bcrypt` | bcrypt with cost 5 | `bcrypt` 0.19.3 | 1.77 ms | 1.79 ms | 0.99 |
+| [`blowfish`](../pkgs/blowfish) `cbc` | Blowfish-CBC of 64 KiB | `blowfish` 0.10.0 | 483 µs | 482 µs | 1.00 |
+| [`bm25`](../pkgs/bm25) `search` | 20 searches among 300 documents | `bm25` 2.3.2 | 2.03 ms | 707 µs | 2.87 |
+| [`borsh`](../pkgs/borsh) `read` | 1,000 records | `borsh` 1.9.0 | 85.4 µs | 32.6 µs | 2.62 |
+| [`borsh`](../pkgs/borsh) `write` | 1,000 records | `borsh` 1.9.0 | 8.15 µs | 12.3 µs | 0.66 |
+| [`bs58`](../pkgs/bs58) `decode` | 200 keys of 32 bytes | `bs58` 0.5.1 | 70.2 µs | 20.8 µs | 3.38 |
+| [`bs58`](../pkgs/bs58) `encode` | 200 keys of 32 bytes | `bs58` 0.5.1 | 150 µs | 94.7 µs | 1.58 |
+| [`bson`](../pkgs/bson) `decode` | 300 records | `bson` 3.1.0 | 531 µs | 176 µs | 3.02 |
+| [`bson`](../pkgs/bson) `encode` | 300 records | `bson` 3.1.0 | 50.9 µs | 43.9 µs | 1.16 |
+| [`bzip2`](../pkgs/bzip2) `compress` | 128 KiB of English text, level 9 | `bzip2` 0.6.1 | 8.03 ms | 6.06 ms | 1.32 |
+| [`bzip2`](../pkgs/bzip2) `decompress` | 128 KiB of English text | `bzip2` 0.6.1 | 2.07 ms | 1.81 ms | 1.14 |
+| [`caseless`](../pkgs/caseless) `compatibility` | Compare 8 KiB with its upper case | `caseless` 0.2.2 | 535 µs | 430 µs | 1.24 |
+| [`caseless`](../pkgs/caseless) `fold` | 64 KiB in many scripts | `caseless` 0.2.2 | 503 µs | 420 µs | 1.20 |
+| [`cassowary`](../pkgs/cassowary) `layout` | A row of 30 boxes, resized 20 times | `cassowary` 0.3.0 | 1.04 ms | 401 µs | 2.58 |
+| [`cesu8`](../pkgs/cesu8) `decode` | 64 KiB in many scripts | `cesu8` 1.1.0 | 118 µs | 24.2 µs | 4.88 |
+| [`cesu8`](../pkgs/cesu8) `encode` | 64 KiB in many scripts | `cesu8` 1.1.0 | 131 µs | 73.0 µs | 1.80 |
+| [`cfb`](../pkgs/cfb) `read` | 40 streams, 105 KiB | `cfb` 0.17.0 | 58.6 µs | 35.9 µs | 1.63 |
+| [`cipher`](../pkgs/cipher) `cbc_decrypt` | AES-256-CBC of 64 KiB | `cbc` 0.2.1 | 8.18 µs | 89.1 µs | 0.09 |
+| [`cipher`](../pkgs/cipher) `cbc_encrypt` | AES-256-CBC of 64 KiB | `cbc` 0.2.1 | 51.9 µs | 331 µs | 0.16 |
+| [`cipher`](../pkgs/cipher) `ccm` | AES-128-CCM of 64 KiB | `ccm` 0.6.1 | 50.5 µs | 242 µs | 0.21 |
+| [`cipher`](../pkgs/cipher) `cmac` | AES-128-CMAC of 64 KiB | `cmac` 0.8.0 | 36.6 µs | 229 µs | 0.16 |
+| [`cipher`](../pkgs/cipher) `key_wrap` | Wrap 200 keys of 32 bytes | `aes-kw` 0.3.1 | 70.0 µs | 297 µs | 0.24 |
+| [`cityhash`](../pkgs/cityhash) `128` | 64 KiB, version 1.1.0 | `cityhash-rs` 1.0.1 | 3.42 µs | 3.34 µs | 1.03 |
+| [`cobs`](../pkgs/cobs) `decode` | 64 KiB | `cobs` 0.5.1 | 64.7 µs | 31.1 µs | 2.08 |
+| [`cobs`](../pkgs/cobs) `encode` | 64 KiB | `cobs` 0.5.1 | 40.0 µs | 13.0 µs | 3.07 |
+| [`color_quant`](../pkgs/color_quant) `learn` | 256 colours for 128 x 128 pixels | `color_quant` 1.1.0 | 1.02 ms | 777 µs | 1.31 |
+| [`complex`](../pkgs/complex) `arithmetic` | 10,000 steps of z * w + c, then a division | `num-complex` 0.4.6 | 88.0 µs | 89.6 µs | 0.98 |
+| [`complex`](../pkgs/complex) `exp` | exp and ln of 1,000 numbers | `num-complex` 0.4.6 | 46.9 µs | 55.1 µs | 0.85 |
+| [`crc`](../pkgs/crc) `16` | CRC-16/XMODEM of 64 KiB | `crc` 3.4.0 | 164 µs | 37.4 µs | 4.40 |
+| [`crc`](../pkgs/crc) `32` | CRC-32/ISO-HDLC of 64 KiB | `crc` 3.4.0 | 135 µs | 32.9 µs | 4.09 |
+| [`css`](../pkgs/css) `parse` | 600 rules, 100 KiB | `cssparser` 0.37.0 | 1.12 ms | 1.19 ms | 0.94 |
+| [`css`](../pkgs/css) `tokenize` | 600 rules, 100 KiB | `cssparser` 0.37.0 | 1.01 ms | 897 µs | 1.13 |
+| [`cvss`](../pkgs/cvss) `score` | 500 vectors | `cvss` 3.0.0 | 207 µs | 68.7 µs | 3.01 |
+| [`data_url`](../pkgs/data_url) `parse` | 64 KiB in base64 | `data-url` 0.3.2 | 99.0 µs | 14.3 µs | 6.94 |
+| [`ddsketch`](../pkgs/ddsketch) `add` | Add 10,000 numbers, read 4 quantiles | `sketches-ddsketch` 0.4.2 | 63.1 µs | 59.9 µs | 1.05 |
+| [`demangle`](../pkgs/demangle) `demangle` | 1,000 symbols, old and new | `rustc-demangle` 0.1.28 | 330 µs | 254 µs | 1.30 |
+| [`des`](../pkgs/des) `triple_cbc` | 3DES-CBC of 16 KiB | `des` 0.9.0 | 1.24 ms | 942 µs | 1.32 |
+| [`deunicode`](../pkgs/deunicode) `ascii` | 64 KiB in many scripts | `deunicode` 1.6.2 | 258 µs | 176 µs | 1.47 |
+| [`diagnostic`](../pkgs/diagnostic) `render` | One error with 3 labels in 40 lines | `annotate-snippets` 0.12.18 | 4.42 µs | 4.40 µs | 1.00 |
+| [`distr`](../pkgs/distr) `gamma` | 10,000 numbers | `rand_distr` 0.6.0 | 45.3 µs | 49.2 µs | 0.92 |
+| [`distr`](../pkgs/distr) `normal` | 10,000 numbers | `rand_distr` 0.6.0 | 20.6 µs | 20.7 µs | 0.99 |
+| [`double_array`](../pkgs/double_array) `build` | Build a double array of 4,000 paths | `yada` 0.7.0 | 34.6 ms | 3.95 ms | 8.76 |
+| [`double_array`](../pkgs/double_array) `get` | Look up 4,000 paths | `yada` 0.7.0 | 178 µs | 174 µs | 1.02 |
+| [`double_array`](../pkgs/double_array) `prefixes` | Find the words at every place of 10 kB of text | `yada` 0.7.0 | 64.9 µs | 39.3 µs | 1.65 |
+| [`ego_tree`](../pkgs/ego_tree) `build` | Append 5,000 nodes to parents all over the tree | `ego-tree` 0.11.1 | 59.3 µs | 76.1 µs | 0.78 |
+| [`ego_tree`](../pkgs/ego_tree) `move` | Move 5,000 nodes under the root | `ego-tree` 0.11.1 | 39.5 µs | 41.6 µs | 0.95 |
+| [`ego_tree`](../pkgs/ego_tree) `walk` | Visit 5,000 nodes in order | `ego-tree` 0.11.1 | 45.9 µs | 41.9 µs | 1.09 |
+| [`email`](../pkgs/email) `parse` | 1,000 addresses | `email_address` 0.2.10 | 279 µs | 83.0 µs | 3.36 |
+| [`encoding`](../pkgs/encoding) `latin_decode` | 64 KiB of windows-1252 | `encoding_rs` 0.8.44 | 20.9 µs | 19.6 µs | 1.07 |
+| [`encoding`](../pkgs/encoding) `sjis_decode` | 48 KiB of Japanese in Shift_JIS | `encoding_rs` 0.8.44 | 115 µs | 83.9 µs | 1.37 |
+| [`encoding`](../pkgs/encoding) `sjis_encode` | 64 KiB of Japanese to Shift_JIS | `encoding_rs` 0.8.44 | 648 µs | 153 µs | 4.23 |
+| [`fax`](../pkgs/fax) `decode` | 512 x 400 pixels, Group 4 | `fax` 0.2.7 | 800 µs | 320 µs | 2.50 |
+| [`fax`](../pkgs/fax) `encode` | 512 x 400 pixels, Group 4 | `fax` 0.2.7 | 776 µs | 351 µs | 2.21 |
+| [`fst`](../pkgs/fst) `build` | Build a map of 4,000 paths | `fst` 0.4.7 | 2.68 ms | 1.07 ms | 2.50 |
+| [`fst`](../pkgs/fst) `fuzzy` | Find 5 words within 2 changes among 4,000 paths | `fst` 0.4.7 | 48.5 µs | 63.3 µs | 0.77 |
+| [`fst`](../pkgs/fst) `get` | Look up 4,000 paths | `fst` 0.4.7 | 880 µs | 1.23 ms | 0.72 |
+| [`fst`](../pkgs/fst) `stream` | Go through a map of 4,000 paths | `fst` 0.4.7 | 728 µs | 608 µs | 1.20 |
+| [`fst`](../pkgs/fst) `union` | Merge three maps of 2,000 paths | `fst` 0.4.7 | 1.57 ms | 1.24 ms | 1.26 |
+| [`fuse_filter`](../pkgs/fuse_filter) `build` | Build a filter of 50,000 numbers | `xorf` 0.13.0 | 1.00 ms | 1.23 ms | 0.81 |
+| [`fuse_filter`](../pkgs/fuse_filter) `contains` | Ask for 50,000 numbers | `xorf` 0.13.0 | 136 µs | 136 µs | 1.00 |
+| [`gcm_siv`](../pkgs/gcm_siv) `seal` | AES-256-GCM-SIV of 64 KiB | `aes-gcm-siv` 0.12.1 | 14.4 µs | 109 µs | 0.13 |
+| [`graphql`](../pkgs/graphql) `parse` | 150 queries, 30 KiB | `graphql-parser` 0.4.1 | 1.04 ms | 359 µs | 2.90 |
+| [`graphql`](../pkgs/graphql) `print` | 150 queries, 30 KiB | `graphql-parser` 0.4.1 | 28.8 µs | 29.8 µs | 0.97 |
+| [`grid`](../pkgs/grid) `insert` | Insert 20 columns and 20 rows, take 20 away | `grid` 0.18.0 | 363 µs | 420 µs | 0.86 |
+| [`grid`](../pkgs/grid) `turn` | Turn a grid of 100 by 80 and flip it | `grid` 0.18.0 | 4.31 µs | 9.01 µs | 0.48 |
 | [`half`](../pkgs/half) `from_f32` | 10,000 numbers to binary16 | `half` 2.7.1 | 10.5 µs | 10.7 µs | 0.98 |
-| [`half`](../pkgs/half) `to_f32` | 10,000 numbers from binary16 | `half` 2.7.1 | 19.4 µs | 19.6 µs | 0.99 |
-| [`handlebars`](../pkgs/handlebars) `render` | A table of 200 rows | `handlebars` 6.4.4 | 191 µs | 75.3 µs | 2.54 |
-| [`hashbag`](../pkgs/hashbag) `count` | Count 10,000 numbers of 1,000 kinds | `hashbag` 0.1.13 | 108 µs | 51.5 µs | 2.09 |
-| [`hashbag`](../pkgs/hashbag) `difference` | What one bag of 5,000 has more than another | `hashbag` 0.1.13 | 53.0 µs | 23.5 µs | 2.26 |
-| [`hdr`](../pkgs/hdr) `encode` | Write a histogram of 10,000 values | `hdrhistogram` 7.6.0 | 4.21 µs | 4.47 µs | 0.94 |
-| [`hdr`](../pkgs/hdr) `record` | Record 10,000 values, read 4 quantiles | `hdrhistogram` 7.6.0 | 33.3 µs | 33.3 µs | 1.00 |
-| [`heck`](../pkgs/heck) `camel` | 1,000 names to UpperCamelCase | `heck` 0.5.0 | 409 µs | 113 µs | 3.61 |
-| [`heck`](../pkgs/heck) `snake` | 1,000 names to snake_case | `heck` 0.5.0 | 395 µs | 120 µs | 3.28 |
-| [`html_parser`](../pkgs/html_parser) `parse` | A page of 40 KiB | `html5ever` 0.39.0 | 737 µs | 343 µs | 2.15 |
-| [`http_auth`](../pkgs/http_auth) `parse` | 500 headers | `http-auth` 0.1.10 | 847 µs | 343 µs | 2.47 |
-| [`http_range`](../pkgs/http_range) `parse` | 1,000 headers | `http-range-header` 0.4.2 | 102 µs | 95.3 µs | 1.07 |
-| [`humantime`](../pkgs/humantime) `format` | 1,000 durations | `humantime` 2.4.0 | 261 µs | 204 µs | 1.28 |
-| [`humantime`](../pkgs/humantime) `parse` | 1,000 durations | `humantime` 2.4.0 | 71.3 µs | 57.1 µs | 1.25 |
-| [`inflector`](../pkgs/inflector) `plural` | 1,000 words | `Inflector` 0.11.4 | 922 µs | 365 µs | 2.53 |
-| [`inflector`](../pkgs/inflector) `table_case` | 1,000 names | `Inflector` 0.11.4 | 1.15 ms | 533 µs | 2.15 |
-| [`ini`](../pkgs/ini) `parse` | 2,000 entries in 100 sections | `rust-ini` 0.21.3 | 693 µs | 348 µs | 1.99 |
-| [`interner`](../pkgs/interner) `intern` | 10,000 words, 1,000 of them different | `string-interner` 0.20.0 | 121 µs | 134 µs | 0.90 |
-| [`interval_tree`](../pkgs/interval_tree) `build` | Build a tree of 5,000 intervals | `sif-itree` 0.4.1 | 69.3 µs | 94.3 µs | 0.74 |
-| [`interval_tree`](../pkgs/interval_tree) `query` | 2,000 queries of 5,000 intervals | `sif-itree` 0.4.1 | 197 µs | 258 µs | 0.76 |
-| [`iri`](../pkgs/iri) `parse` | 500 addresses, normalized | `iri-string` 0.7.16 | 263 µs | 258 µs | 1.02 |
-| [`iso8601`](../pkgs/iso8601) `parse` | 1,000 moments | `ixdtf` 0.6.7 | 29.1 µs | 31.1 µs | 0.94 |
-| [`itertools`](../pkgs/itertools) `combinations` | 4 out of 24 items, 10,626 combinations | `itertools` 0.14.0 | 124 µs | 52.6 µs | 2.36 |
-| [`itertools`](../pkgs/itertools) `kmerge` | Merge 64 sorted lists of 128 numbers | `itertools` 0.14.0 | 186 µs | 202 µs | 0.92 |
-| [`itertools`](../pkgs/itertools) `unique` | Unique values of 10,000 numbers | `itertools` 0.14.0 | 179 µs | 89.7 µs | 1.99 |
-| [`js_number`](../pkgs/js_number) `format` | 10,000 numbers | `ryu-js` 1.0.4 | 550 µs | 329 µs | 1.67 |
-| [`json5`](../pkgs/json5) `parse` | 90 KiB with comments | `json5` 1.3.8 | 542 µs | 432 µs | 1.26 |
-| [`json5`](../pkgs/json5) `print` | 300 records | `json5` 1.3.8 | 533 µs | 181 µs | 2.95 |
-| [`json_canonical`](../pkgs/json_canonical) `print` | 300 records | `serde_json_canonicalizer` 0.4.1 | 558 µs | 129 µs | 4.32 |
-| [`json_comments`](../pkgs/json_comments) `strip` | 90 KiB with comments | `json-strip-comments` 3.1.3 | 75.3 µs | 30.0 µs | 2.51 |
-| [`json_patch`](../pkgs/json_patch) `apply` | 600 changes to 200 records | `json-patch` 4.2.0 | 250 µs | 196 µs | 1.28 |
-| [`json_patch`](../pkgs/json_patch) `merge` | One object of 200 members onto another | `json-patch` 4.2.0 | 38.2 µs | 32.4 µs | 1.18 |
-| [`json_schema`](../pkgs/json_schema) `accepts` | 300 records | `jsonschema` 0.46.10 | 42.6 µs | 70.0 µs | 0.61 |
-| [`jsonpath`](../pkgs/jsonpath) `query` | Three queries on 300 records | `jsonpath-rust` 1.0.13 | 454 µs | 72.7 µs | 6.25 |
-| [`lab`](../pkgs/lab) `ciede2000` | 1,000 pairs of colours | `deltae` 0.3.2 | 156 µs | 142 µs | 1.10 |
-| [`langid`](../pkgs/langid) `parse` | Parse and maximise 1,000 tags | `unic-langid` 0.9.6 | 90.1 µs | 90.5 µs | 1.00 |
-| [`linebreak`](../pkgs/linebreak) `find` | 64 KiB of English text | `icu_segmenter` 2.4.0 | 618 µs | 335 µs | 1.84 |
-| [`linkify`](../pkgs/linkify) `links` | 70 KiB of text with 300 links | `linkify` 0.12.0 | 25.3 µs | 20.2 µs | 1.25 |
-| [`litemap`](../pkgs/litemap) `build` | Collect 5,000 pairs in any order | `litemap` 0.8.3 | 75.9 µs | 91.7 µs | 0.83 |
-| [`litemap`](../pkgs/litemap) `get` | Look up 5,000 keys in a map of 5,000 | `litemap` 0.8.3 | 114 µs | 155 µs | 0.73 |
-| [`litemap`](../pkgs/litemap) `insert` | Insert 1,000 pairs one by one | `litemap` 0.8.3 | 48.6 µs | 101 µs | 0.48 |
-| [`lzw`](../pkgs/lzw) `decode` | 256 x 256 pixels in 16 colours, GIF order | `weezl` 0.1.12 | 163 µs | 78.9 µs | 2.07 |
-| [`lzw`](../pkgs/lzw) `encode` | 256 x 256 pixels in 16 colours, GIF order | `weezl` 0.1.12 | 868 µs | 473 µs | 1.83 |
-| [`mail`](../pkgs/mail) `parse` | Text and an attachment, 100 KiB | `mailparse` 0.19.0 | 126 µs | 109 µs | 1.16 |
-| [`mail_word`](../pkgs/mail_word) `encode` | 500 subjects in many scripts | `email-encoding` 0.4.4 | 78.6 µs | 65.0 µs | 1.21 |
-| [`maxminddb`](../pkgs/maxminddb) `lookup` | 1,000 addresses, 200 networks | `maxminddb` 0.34.1 | 58.6 µs | 59.8 µs | 0.98 |
-| [`min_max_heap`](../pkgs/min_max_heap) `build` | Heap order for 10,000 numbers | `min-max-heap` 1.3.0 | 50.4 µs | 45.4 µs | 1.11 |
-| [`min_max_heap`](../pkgs/min_max_heap) `push_pop` | Push 5,000 and pop from both ends | `min-max-heap` 1.3.0 | 325 µs | 196 µs | 1.66 |
-| [`multibase`](../pkgs/multibase) `base32` | Encode 64 KiB | `multibase` 0.9.3 | 31.2 µs | 20.2 µs | 1.55 |
-| [`multibase`](../pkgs/multibase) `base32_decode` | Decode 102 KiB of text | `multibase` 0.9.3 | 33.5 µs | 15.6 µs | 2.14 |
-| [`multibase`](../pkgs/multibase) `base62` | 1,000 numbers | `base62` 2.3.0 | 22.9 µs | 9.49 µs | 2.42 |
-| [`multibase`](../pkgs/multibase) `varint` | Write and read 10,000 numbers | `unsigned-varint` 0.8.0 | 90.1 µs | 62.6 µs | 1.44 |
-| [`multipart`](../pkgs/multipart) `parse` | 10 files, 64 KiB in all | `multer` 3.1.0 | 12.2 µs | 7.88 µs | 1.54 |
-| [`murmur3`](../pkgs/murmur3) `128` | 64 KiB | `murmur3` 0.6.1 | 10.1 µs | 10.4 µs | 0.98 |
-| [`murmur3`](../pkgs/murmur3) `32` | 64 KiB | `murmur3` 0.6.1 | 22.3 µs | 22.7 µs | 0.98 |
-| [`nanoid`](../pkgs/nanoid) `generate` | 1,000 identifiers of 21 letters | `nanoid` 0.5.0 | 37.8 µs | 18.9 µs | 2.00 |
-| [`natord`](../pkgs/natord) `sort` | Sort 1,000 file names | `natord` 1.0.9 | 346 µs | 211 µs | 1.64 |
-| [`ndarray`](../pkgs/ndarray) `dot` | Multiply 64 x 64 matrices | `ndarray` 0.17.2 | 12.0 µs | 11.9 µs | 1.01 |
-| [`ndarray`](../pkgs/ndarray) `fold_axis` | Sum the columns of a 256 x 256 array | `ndarray` 0.17.2 | 8.59 µs | 5.51 µs | 1.56 |
-| [`nested_query`](../pkgs/nested_query) `parse` | 200 queries | `serde_qs` 1.1.3 | 308 µs | 222 µs | 1.39 |
-| [`normalization`](../pkgs/normalization) `nfc` | 64 KiB of text in many scripts | `unicode-normalization` 0.1.26 | 591 µs | 334 µs | 1.77 |
-| [`normalization`](../pkgs/normalization) `nfd` | 64 KiB of text in many scripts | `unicode-normalization` 0.1.26 | 419 µs | 317 µs | 1.32 |
-| [`normalization`](../pkgs/normalization) `nfkc_ascii` | 64 KiB of ASCII text | `unicode-normalization` 0.1.26 | 604 µs | 107 µs | 5.66 |
-| [`num_format`](../pkgs/num_format) `integer` | 2,000 numbers | `num-format` 0.4.4 | 72.7 µs | 70.7 µs | 1.03 |
-| [`ogg`](../pkgs/ogg) `read` | 200 packets, 120 KiB | `ogg` 0.9.2 | 273 µs | 87.7 µs | 3.12 |
-| [`ogg`](../pkgs/ogg) `write` | 200 packets, 120 KiB | `ogg` 0.9.2 | 273 µs | 84.2 µs | 3.25 |
-| [`ordered_multimap`](../pkgs/ordered_multimap) `build` | Append 5,000 values under 1,000 keys | `ordered-multimap` 0.7.3 | 158 µs | 58.2 µs | 2.71 |
-| [`ordered_multimap`](../pkgs/ordered_multimap) `read` | All values of 1,000 keys, then of the whole map | `ordered-multimap` 0.7.3 | 46.7 µs | 34.0 µs | 1.37 |
-| [`ordered_multimap`](../pkgs/ordered_multimap) `remove` | Build, then remove 500 keys | `ordered-multimap` 0.7.3 | 198 µs | 93.3 µs | 2.12 |
-| [`otp`](../pkgs/otp) `totp` | 500 codes with SHA-1 | `totp-rs` 6.0.0 | 109 µs | 86.8 µs | 1.25 |
-| [`permutation`](../pkgs/permutation) `apply` | Move 5,000 numbers to an order and back | `permutation` 0.4.1 | 31.8 µs | 25.4 µs | 1.25 |
-| [`permutation`](../pkgs/permutation) `sort` | The order that sorts 5,000 numbers | `permutation` 0.4.1 | 55.4 µs | 44.7 µs | 1.24 |
-| [`persistent`](../pkgs/persistent) `hash_get` | Look up 10,000 keys in a hash map of 10,000 | `imbl` 7.1.0 | 132 µs | 74.4 µs | 1.77 |
-| [`persistent`](../pkgs/persistent) `hash_insert` | Put 10,000 keys into a hash map | `imbl` 7.1.0 | 434 µs | 423 µs | 1.03 |
-| [`persistent`](../pkgs/persistent) `hash_remove` | Take 10,000 keys out of a hash map | `imbl` 7.1.0 | 482 µs | 445 µs | 1.08 |
-| [`persistent`](../pkgs/persistent) `hash_union` | Put two hash maps of 10,000 together | `imbl` 7.1.0 | 1.17 ms | 1.04 ms | 1.13 |
-| [`persistent`](../pkgs/persistent) `hash_versions` | Change a hash map of 10,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 1.06 ms | 476 µs | 2.23 |
-| [`persistent`](../pkgs/persistent) `hash_walk` | Visit 10,000 keys of a hash map | `imbl` 7.1.0 | 46.0 µs | 11.5 µs | 4.01 |
-| [`persistent`](../pkgs/persistent) `hash_words` | Count 20,000 words in a hash map | `imbl` 7.1.0 | 1.14 ms | 527 µs | 2.16 |
-| [`persistent`](../pkgs/persistent) `list_edit` | Put 1,000 numbers into a list of 20,000 and take 1,000 out | `imbl` 7.1.0 | 26.1 ms | 231 µs | 113.03 |
-| [`persistent`](../pkgs/persistent) `list_get` | Read 10,000 places in a list of 100,000 | `imbl` 7.1.0 | 157 µs | 131 µs | 1.20 |
-| [`persistent`](../pkgs/persistent) `list_join` | Cut a list of 20,000 in two and join it the other way round, 200 times | `imbl` 7.1.0 | 2.48 ms | 160 µs | 15.51 |
-| [`persistent`](../pkgs/persistent) `list_push` | Add 20,000 numbers to a list, and take them out in front | `imbl` 7.1.0 | 430 µs | 200 µs | 2.16 |
-| [`persistent`](../pkgs/persistent) `list_versions` | Change a list of 20,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 1.45 ms | 272 µs | 5.35 |
-| [`persistent`](../pkgs/persistent) `sorted_diff` | Find 20 changes between two versions of a sorted map of 10,000 | `imbl` 7.1.0 | 1.12 µs | 1.54 µs | 0.72 |
-| [`persistent`](../pkgs/persistent) `sorted_get` | Look up 10,000 keys in a sorted map of 10,000 | `imbl` 7.1.0 | 354 µs | 425 µs | 0.83 |
-| [`persistent`](../pkgs/persistent) `sorted_insert` | Put 10,000 keys into a sorted map | `imbl` 7.1.0 | 764 µs | 816 µs | 0.94 |
-| [`persistent`](../pkgs/persistent) `sorted_remove` | Take 10,000 keys out of a sorted map | `imbl` 7.1.0 | 934 µs | 1.01 ms | 0.93 |
-| [`persistent`](../pkgs/persistent) `sorted_union` | Put two sorted maps of 10,000 together | `imbl` 7.1.0 | 1.67 ms | 902 µs | 1.85 |
-| [`persistent`](../pkgs/persistent) `sorted_versions` | Change a sorted map of 10,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 611 µs | 502 µs | 1.22 |
-| [`persistent`](../pkgs/persistent) `sorted_walk` | Visit 10,000 keys in order | `imbl` 7.1.0 | 22.3 µs | 14.7 µs | 1.52 |
-| [`plist`](../pkgs/plist) `parse_binary` | 300 records | `plist` 1.11.0 | 517 µs | 434 µs | 1.19 |
-| [`plist`](../pkgs/plist) `parse_xml` | 300 records | `plist` 1.11.0 | 1.14 ms | 1.30 ms | 0.88 |
-| [`plist`](../pkgs/plist) `write_binary` | 300 records | `plist` 1.11.0 | 322 µs | 250 µs | 1.29 |
-| [`pretty`](../pkgs/pretty) `render` | Nested calls, 100 columns | `pretty` 0.12.5 | 3.14 ms | 3.11 ms | 1.01 |
-| [`pretty_hex`](../pkgs/pretty_hex) `dump` | 16 KiB | `pretty-hex` 0.5.2 | 401 µs | 227 µs | 1.77 |
-| [`primes`](../pkgs/primes) `is_prime` | 1,000 odd numbers of 56 bits | `primal-check` 0.3.4 | 560 µs | 161 µs | 3.47 |
-| [`priority_queue`](../pkgs/priority_queue) `push_pop` | Push 5,000 items, raise each, pop them all | `priority-queue` 2.7.0 | 838 µs | 764 µs | 1.10 |
-| [`public_suffix`](../pkgs/public_suffix) `domain` | 1,000 names | `publicsuffix` 2.3.0 | 54.4 µs | 41.5 µs | 1.31 |
-| [`public_suffix`](../pkgs/public_suffix) `parse` | 1,700 rules | `publicsuffix` 2.3.0 | 517 µs | 262 µs | 1.98 |
-| [`quoted_printable`](../pkgs/quoted_printable) `decode` | 64 KiB of UTF-8 text, encoded | `quoted_printable` 0.5.2 | 364 µs | 217 µs | 1.68 |
-| [`quoted_printable`](../pkgs/quoted_printable) `encode` | 64 KiB of UTF-8 text | `quoted_printable` 0.5.2 | 344 µs | 259 µs | 1.33 |
-| [`rangemap`](../pkgs/rangemap) `insert` | Insert 2,000 ranges, look up 2,000 keys | `rangemap` 1.10.0 | 651 µs | 615 µs | 1.06 |
-| [`resolv_conf`](../pkgs/resolv_conf) `parse` | One file of 12 lines | `resolv-conf` 0.7.6 | 776 ns | 596 ns | 1.30 |
-| [`ripemd`](../pkgs/ripemd) `hash` | RIPEMD-160 of 64 KiB | `ripemd` 0.2.0 | 214 µs | 162 µs | 1.32 |
-| [`rlp`](../pkgs/rlp) `decode` | 500 lists of 9 values | `rlp` 0.6.1 | 267 µs | 192 µs | 1.39 |
-| [`rlp`](../pkgs/rlp) `encode` | 500 lists of 9 values | `rlp` 0.6.1 | 96.2 µs | 41.6 µs | 2.31 |
-| [`rng`](../pkgs/rng) `pcg64` | 10,000 numbers | `rand_pcg` 0.10.3 | 14.5 µs | 14.2 µs | 1.02 |
+| [`half`](../pkgs/half) `to_f32` | 10,000 numbers from binary16 | `half` 2.7.1 | 19.5 µs | 19.6 µs | 0.99 |
+| [`handlebars`](../pkgs/handlebars) `render` | A table of 200 rows | `handlebars` 6.4.4 | 185 µs | 75.7 µs | 2.45 |
+| [`hashbag`](../pkgs/hashbag) `count` | Count 10,000 numbers of 1,000 kinds | `hashbag` 0.1.13 | 108 µs | 52.7 µs | 2.05 |
+| [`hashbag`](../pkgs/hashbag) `difference` | What one bag of 5,000 has more than another | `hashbag` 0.1.13 | 53.4 µs | 24.5 µs | 2.17 |
+| [`hdr`](../pkgs/hdr) `encode` | Write a histogram of 10,000 values | `hdrhistogram` 7.6.0 | 4.19 µs | 4.34 µs | 0.96 |
+| [`hdr`](../pkgs/hdr) `record` | Record 10,000 values, read 4 quantiles | `hdrhistogram` 7.6.0 | 32.1 µs | 31.9 µs | 1.01 |
+| [`heck`](../pkgs/heck) `camel` | 1,000 names to UpperCamelCase | `heck` 0.5.0 | 403 µs | 112 µs | 3.61 |
+| [`heck`](../pkgs/heck) `snake` | 1,000 names to snake_case | `heck` 0.5.0 | 391 µs | 121 µs | 3.22 |
+| [`html_parser`](../pkgs/html_parser) `parse` | A page of 40 KiB | `html5ever` 0.39.0 | 724 µs | 344 µs | 2.11 |
+| [`http_auth`](../pkgs/http_auth) `parse` | 500 headers | `http-auth` 0.1.10 | 896 µs | 361 µs | 2.48 |
+| [`http_range`](../pkgs/http_range) `parse` | 1,000 headers | `http-range-header` 0.4.2 | 104 µs | 99.2 µs | 1.04 |
+| [`humantime`](../pkgs/humantime) `format` | 1,000 durations | `humantime` 2.4.0 | 257 µs | 195 µs | 1.32 |
+| [`humantime`](../pkgs/humantime) `parse` | 1,000 durations | `humantime` 2.4.0 | 61.3 µs | 55.1 µs | 1.11 |
+| [`inflector`](../pkgs/inflector) `plural` | 1,000 words | `Inflector` 0.11.4 | 909 µs | 366 µs | 2.48 |
+| [`inflector`](../pkgs/inflector) `table_case` | 1,000 names | `Inflector` 0.11.4 | 1.12 ms | 550 µs | 2.04 |
+| [`ini`](../pkgs/ini) `parse` | 2,000 entries in 100 sections | `rust-ini` 0.21.3 | 811 µs | 351 µs | 2.31 |
+| [`interner`](../pkgs/interner) `intern` | 10,000 words, 1,000 of them different | `string-interner` 0.20.0 | 116 µs | 130 µs | 0.90 |
+| [`interval_tree`](../pkgs/interval_tree) `build` | Build a tree of 5,000 intervals | `sif-itree` 0.4.1 | 75.9 µs | 97.1 µs | 0.78 |
+| [`interval_tree`](../pkgs/interval_tree) `query` | 2,000 queries of 5,000 intervals | `sif-itree` 0.4.1 | 197 µs | 259 µs | 0.76 |
+| [`iri`](../pkgs/iri) `parse` | 500 addresses, normalized | `iri-string` 0.7.16 | 260 µs | 259 µs | 1.00 |
+| [`iso8601`](../pkgs/iso8601) `parse` | 1,000 moments | `ixdtf` 0.6.7 | 29.6 µs | 31.5 µs | 0.94 |
+| [`itertools`](../pkgs/itertools) `combinations` | 4 out of 24 items, 10,626 combinations | `itertools` 0.14.0 | 126 µs | 53.9 µs | 2.35 |
+| [`itertools`](../pkgs/itertools) `kmerge` | Merge 64 sorted lists of 128 numbers | `itertools` 0.14.0 | 182 µs | 201 µs | 0.91 |
+| [`itertools`](../pkgs/itertools) `unique` | Unique values of 10,000 numbers | `itertools` 0.14.0 | 179 µs | 87.9 µs | 2.04 |
+| [`js_number`](../pkgs/js_number) `format` | 10,000 numbers | `ryu-js` 1.0.4 | 549 µs | 320 µs | 1.72 |
+| [`json5`](../pkgs/json5) `parse` | 90 KiB with comments | `json5` 1.3.8 | 558 µs | 444 µs | 1.26 |
+| [`json5`](../pkgs/json5) `print` | 300 records | `json5` 1.3.8 | 577 µs | 182 µs | 3.17 |
+| [`json_canonical`](../pkgs/json_canonical) `print` | 300 records | `serde_json_canonicalizer` 0.4.1 | 578 µs | 132 µs | 4.39 |
+| [`json_comments`](../pkgs/json_comments) `strip` | 90 KiB with comments | `json-strip-comments` 3.1.3 | 77.6 µs | 30.3 µs | 2.56 |
+| [`json_patch`](../pkgs/json_patch) `apply` | 600 changes to 200 records | `json-patch` 4.2.0 | 263 µs | 198 µs | 1.33 |
+| [`json_patch`](../pkgs/json_patch) `merge` | One object of 200 members onto another | `json-patch` 4.2.0 | 37.9 µs | 32.8 µs | 1.15 |
+| [`json_schema`](../pkgs/json_schema) `accepts` | 300 records | `jsonschema` 0.46.10 | 40.7 µs | 69.9 µs | 0.58 |
+| [`jsonpath`](../pkgs/jsonpath) `query` | Three queries on 300 records | `jsonpath-rust` 1.0.13 | 452 µs | 72.6 µs | 6.24 |
+| [`lab`](../pkgs/lab) `ciede2000` | 1,000 pairs of colours | `deltae` 0.3.2 | 156 µs | 144 µs | 1.08 |
+| [`langid`](../pkgs/langid) `parse` | Parse and maximise 1,000 tags | `unic-langid` 0.9.6 | 92.3 µs | 90.9 µs | 1.02 |
+| [`linebreak`](../pkgs/linebreak) `find` | 64 KiB of English text | `icu_segmenter` 2.4.0 | 603 µs | 339 µs | 1.78 |
+| [`linked_list`](../pkgs/linked_list) `move` | Move each of 5,000 items after another, remove half, walk | `dlv-list` 0.6.0 | 72.9 µs | 70.9 µs | 1.03 |
+| [`linkify`](../pkgs/linkify) `links` | 70 KiB of text with 300 links | `linkify` 0.12.0 | 29.2 µs | 20.3 µs | 1.43 |
+| [`litemap`](../pkgs/litemap) `build` | Collect 5,000 pairs in any order | `litemap` 0.8.3 | 75.4 µs | 97.4 µs | 0.77 |
+| [`litemap`](../pkgs/litemap) `get` | Look up 5,000 keys in a map of 5,000 | `litemap` 0.8.3 | 121 µs | 152 µs | 0.80 |
+| [`litemap`](../pkgs/litemap) `insert` | Insert 1,000 pairs one by one | `litemap` 0.8.3 | 49.2 µs | 100 µs | 0.49 |
+| [`lzw`](../pkgs/lzw) `decode` | 256 x 256 pixels in 16 colours, GIF order | `weezl` 0.1.12 | 163 µs | 83.0 µs | 1.97 |
+| [`lzw`](../pkgs/lzw) `encode` | 256 x 256 pixels in 16 colours, GIF order | `weezl` 0.1.12 | 839 µs | 467 µs | 1.79 |
+| [`mail`](../pkgs/mail) `parse` | Text and an attachment, 100 KiB | `mailparse` 0.19.0 | 124 µs | 108 µs | 1.15 |
+| [`mail_word`](../pkgs/mail_word) `encode` | 500 subjects in many scripts | `email-encoding` 0.4.4 | 78.7 µs | 63.8 µs | 1.23 |
+| [`maxminddb`](../pkgs/maxminddb) `lookup` | 1,000 addresses, 200 networks | `maxminddb` 0.34.1 | 57.0 µs | 58.2 µs | 0.98 |
+| [`min_max_heap`](../pkgs/min_max_heap) `build` | Heap order for 10,000 numbers | `min-max-heap` 1.3.0 | 52.1 µs | 45.6 µs | 1.14 |
+| [`min_max_heap`](../pkgs/min_max_heap) `push_pop` | Push 5,000 and pop from both ends | `min-max-heap` 1.3.0 | 323 µs | 197 µs | 1.64 |
+| [`multibase`](../pkgs/multibase) `base32` | Encode 64 KiB | `multibase` 0.9.3 | 31.3 µs | 20.6 µs | 1.52 |
+| [`multibase`](../pkgs/multibase) `base32_decode` | Decode 102 KiB of text | `multibase` 0.9.3 | 32.9 µs | 15.5 µs | 2.13 |
+| [`multibase`](../pkgs/multibase) `base62` | 1,000 numbers | `base62` 2.3.0 | 22.3 µs | 9.10 µs | 2.45 |
+| [`multibase`](../pkgs/multibase) `varint` | Write and read 10,000 numbers | `unsigned-varint` 0.8.0 | 87.0 µs | 58.2 µs | 1.50 |
+| [`multipart`](../pkgs/multipart) `parse` | 10 files, 64 KiB in all | `multer` 3.1.0 | 12.4 µs | 7.84 µs | 1.59 |
+| [`murmur3`](../pkgs/murmur3) `128` | 64 KiB | `murmur3` 0.6.1 | 9.66 µs | 9.87 µs | 0.98 |
+| [`murmur3`](../pkgs/murmur3) `32` | 64 KiB | `murmur3` 0.6.1 | 21.3 µs | 21.6 µs | 0.99 |
+| [`nanoid`](../pkgs/nanoid) `generate` | 1,000 identifiers of 21 letters | `nanoid` 0.5.0 | 36.3 µs | 18.0 µs | 2.02 |
+| [`natord`](../pkgs/natord) `sort` | Sort 1,000 file names | `natord` 1.0.9 | 410 µs | 213 µs | 1.92 |
+| [`ndarray`](../pkgs/ndarray) `dot` | Multiply 64 x 64 matrices | `ndarray` 0.17.2 | 12.0 µs | 11.8 µs | 1.02 |
+| [`ndarray`](../pkgs/ndarray) `fold_axis` | Sum the columns of a 256 x 256 array | `ndarray` 0.17.2 | 8.28 µs | 5.77 µs | 1.44 |
+| [`nested_query`](../pkgs/nested_query) `parse` | 200 queries | `serde_qs` 1.1.3 | 307 µs | 231 µs | 1.33 |
+| [`normalization`](../pkgs/normalization) `nfc` | 64 KiB of text in many scripts | `unicode-normalization` 0.1.26 | 554 µs | 324 µs | 1.71 |
+| [`normalization`](../pkgs/normalization) `nfd` | 64 KiB of text in many scripts | `unicode-normalization` 0.1.26 | 407 µs | 311 µs | 1.31 |
+| [`normalization`](../pkgs/normalization) `nfkc_ascii` | 64 KiB of ASCII text | `unicode-normalization` 0.1.26 | 578 µs | 102 µs | 5.65 |
+| [`num_format`](../pkgs/num_format) `integer` | 2,000 numbers | `num-format` 0.4.4 | 75.6 µs | 70.8 µs | 1.07 |
+| [`ogg`](../pkgs/ogg) `read` | 200 packets, 120 KiB | `ogg` 0.9.2 | 270 µs | 85.6 µs | 3.15 |
+| [`ogg`](../pkgs/ogg) `write` | 200 packets, 120 KiB | `ogg` 0.9.2 | 261 µs | 80.2 µs | 3.26 |
+| [`ordered_multimap`](../pkgs/ordered_multimap) `build` | Append 5,000 values under 1,000 keys | `ordered-multimap` 0.7.3 | 159 µs | 58.3 µs | 2.72 |
+| [`ordered_multimap`](../pkgs/ordered_multimap) `read` | All values of 1,000 keys, then of the whole map | `ordered-multimap` 0.7.3 | 48.8 µs | 34.3 µs | 1.42 |
+| [`ordered_multimap`](../pkgs/ordered_multimap) `remove` | Build, then remove 500 keys | `ordered-multimap` 0.7.3 | 201 µs | 93.6 µs | 2.15 |
+| [`otp`](../pkgs/otp) `totp` | 500 codes with SHA-1 | `totp-rs` 6.0.0 | 105 µs | 82.6 µs | 1.27 |
+| [`permutation`](../pkgs/permutation) `apply` | Move 5,000 numbers to an order and back | `permutation` 0.4.1 | 33.7 µs | 25.2 µs | 1.33 |
+| [`permutation`](../pkgs/permutation) `sort` | The order that sorts 5,000 numbers | `permutation` 0.4.1 | 57.1 µs | 43.8 µs | 1.30 |
+| [`persistent`](../pkgs/persistent) `hash_get` | Look up 10,000 keys in a hash map of 10,000 | `imbl` 7.1.0 | 134 µs | 75.4 µs | 1.77 |
+| [`persistent`](../pkgs/persistent) `hash_insert` | Put 10,000 keys into a hash map | `imbl` 7.1.0 | 488 µs | 461 µs | 1.06 |
+| [`persistent`](../pkgs/persistent) `hash_remove` | Take 10,000 keys out of a hash map | `imbl` 7.1.0 | 491 µs | 448 µs | 1.10 |
+| [`persistent`](../pkgs/persistent) `hash_union` | Put two hash maps of 10,000 together | `imbl` 7.1.0 | 1.41 ms | 1.62 ms | 0.87 |
+| [`persistent`](../pkgs/persistent) `hash_versions` | Change a hash map of 10,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 1.43 ms | 646 µs | 2.21 |
+| [`persistent`](../pkgs/persistent) `hash_walk` | Visit 10,000 keys of a hash map | `imbl` 7.1.0 | 46.9 µs | 11.5 µs | 4.07 |
+| [`persistent`](../pkgs/persistent) `hash_words` | Count 20,000 words in a hash map | `imbl` 7.1.0 | 1.23 ms | 536 µs | 2.30 |
+| [`persistent`](../pkgs/persistent) `list_edit` | Put 1,000 numbers into a list of 20,000 and take 1,000 out | `imbl` 7.1.0 | 26.5 ms | 244 µs | 108.60 |
+| [`persistent`](../pkgs/persistent) `list_get` | Read 10,000 places in a list of 100,000 | `imbl` 7.1.0 | 133 µs | 132 µs | 1.01 |
+| [`persistent`](../pkgs/persistent) `list_join` | Cut a list of 20,000 in two and join it the other way round, 200 times | `imbl` 7.1.0 | 2.51 ms | 161 µs | 15.65 |
+| [`persistent`](../pkgs/persistent) `list_push` | Add 20,000 numbers to a list, and take them out in front | `imbl` 7.1.0 | 433 µs | 201 µs | 2.16 |
+| [`persistent`](../pkgs/persistent) `list_versions` | Change a list of 20,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 1.91 ms | 311 µs | 6.15 |
+| [`persistent`](../pkgs/persistent) `sorted_diff` | Find 20 changes between two versions of a sorted map of 10,000 | `imbl` 7.1.0 | 1.09 µs | 1.54 µs | 0.71 |
+| [`persistent`](../pkgs/persistent) `sorted_get` | Look up 10,000 keys in a sorted map of 10,000 | `imbl` 7.1.0 | 354 µs | 430 µs | 0.82 |
+| [`persistent`](../pkgs/persistent) `sorted_insert` | Put 10,000 keys into a sorted map | `imbl` 7.1.0 | 776 µs | 824 µs | 0.94 |
+| [`persistent`](../pkgs/persistent) `sorted_remove` | Take 10,000 keys out of a sorted map | `imbl` 7.1.0 | 946 µs | 1.01 ms | 0.94 |
+| [`persistent`](../pkgs/persistent) `sorted_union` | Put two sorted maps of 10,000 together | `imbl` 7.1.0 | 1.75 ms | 1.03 ms | 1.70 |
+| [`persistent`](../pkgs/persistent) `sorted_versions` | Change a sorted map of 10,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 667 µs | 620 µs | 1.08 |
+| [`persistent`](../pkgs/persistent) `sorted_walk` | Visit 10,000 keys in order | `imbl` 7.1.0 | 22.2 µs | 15.0 µs | 1.49 |
+| [`plist`](../pkgs/plist) `parse_binary` | 300 records | `plist` 1.11.0 | 555 µs | 599 µs | 0.93 |
+| [`plist`](../pkgs/plist) `parse_xml` | 300 records | `plist` 1.11.0 | 1.20 ms | 1.51 ms | 0.80 |
+| [`plist`](../pkgs/plist) `write_binary` | 300 records | `plist` 1.11.0 | 325 µs | 246 µs | 1.32 |
+| [`pretty`](../pkgs/pretty) `render` | Nested calls, 100 columns | `pretty` 0.12.5 | 5.74 ms | 6.91 ms | 0.83 |
+| [`pretty_hex`](../pkgs/pretty_hex) `dump` | 16 KiB | `pretty-hex` 0.5.2 | 420 µs | 228 µs | 1.84 |
+| [`primes`](../pkgs/primes) `is_prime` | 1,000 odd numbers of 56 bits | `primal-check` 0.3.4 | 537 µs | 152 µs | 3.53 |
+| [`priority_queue`](../pkgs/priority_queue) `push_pop` | Push 5,000 items, raise each, pop them all | `priority-queue` 2.7.0 | 808 µs | 741 µs | 1.09 |
+| [`public_suffix`](../pkgs/public_suffix) `domain` | 1,000 names | `publicsuffix` 2.3.0 | 53.4 µs | 40.5 µs | 1.32 |
+| [`public_suffix`](../pkgs/public_suffix) `parse` | 1,700 rules | `publicsuffix` 2.3.0 | 521 µs | 266 µs | 1.96 |
+| [`quoted_printable`](../pkgs/quoted_printable) `decode` | 64 KiB of UTF-8 text, encoded | `quoted_printable` 0.5.2 | 353 µs | 214 µs | 1.65 |
+| [`quoted_printable`](../pkgs/quoted_printable) `encode` | 64 KiB of UTF-8 text | `quoted_printable` 0.5.2 | 331 µs | 250 µs | 1.32 |
+| [`rangemap`](../pkgs/rangemap) `insert` | Insert 2,000 ranges, look up 2,000 keys | `rangemap` 1.10.0 | 639 µs | 611 µs | 1.05 |
+| [`ranked_set`](../pkgs/ranked_set) `insert` | Insert 5,000 items, find each by value and by position | `skiplist` 2.0.1 | 2.15 ms | 834 µs | 2.58 |
+| [`resolv_conf`](../pkgs/resolv_conf) `parse` | One file of 12 lines | `resolv-conf` 0.7.6 | 700 ns | 577 ns | 1.21 |
+| [`ripemd`](../pkgs/ripemd) `hash` | RIPEMD-160 of 64 KiB | `ripemd` 0.2.0 | 204 µs | 155 µs | 1.32 |
+| [`rlp`](../pkgs/rlp) `decode` | 500 lists of 9 values | `rlp` 0.6.1 | 267 µs | 196 µs | 1.36 |
+| [`rlp`](../pkgs/rlp) `encode` | 500 lists of 9 values | `rlp` 0.6.1 | 84.4 µs | 42.8 µs | 1.97 |
+| [`rng`](../pkgs/rng) `pcg64` | 10,000 numbers | `rand_pcg` 0.10.3 | 13.8 µs | 13.6 µs | 1.02 |
 | [`rng`](../pkgs/rng) `xoshiro256` | 10,000 numbers | `rand_xoshiro` 0.8.2 | 10.9 µs | 10.9 µs | 1.00 |
-| [`robust`](../pkgs/robust) `orient2d` | 10,000 triangles, half of them almost flat | `robust` 1.2.0 | 115 µs | 59.4 µs | 1.93 |
-| [`roff`](../pkgs/roff) `render` | 2,000 pieces of text | `roff` 1.1.1 | 248 µs | 53.8 µs | 4.61 |
-| [`ron`](../pkgs/ron) `parse` | 300 records | `ron` 0.12.3 | 998 µs | 286 µs | 3.49 |
-| [`ron`](../pkgs/ron) `print` | 300 records | `ron` 0.12.3 | 462 µs | 227 µs | 2.03 |
-| [`rope`](../pkgs/rope) `edit` | 1,000 insertions and removals in 64 KiB | `ropey` 1.6.1 | 174 µs | 133 µs | 1.31 |
-| [`rope`](../pkgs/rope) `lines` | Read 500 lines and their positions in 64 KiB | `ropey` 1.6.1 | 183 µs | 175 µs | 1.04 |
-| [`rtree`](../pkgs/rtree) `bulk` | Build a tree of 5,000 points | `rstar` 0.14.0 | 530 µs | 454 µs | 1.17 |
-| [`rtree`](../pkgs/rtree) `insert` | Insert 1,000 points one by one | `rstar` 0.14.0 | 532 µs | 228 µs | 2.33 |
-| [`rtree`](../pkgs/rtree) `search` | 200 rectangles and 200 nearest points among 5,000 | `rstar` 0.14.0 | 243 µs | 180 µs | 1.35 |
-| [`salsa20`](../pkgs/salsa20) `secretbox` | XSalsa20-Poly1305 of 64 KiB | `crypto_secretbox` 0.1.1 | 105 µs | 44.0 µs | 2.39 |
-| [`salsa20`](../pkgs/salsa20) `stream` | 64 KiB | `salsa20` 0.11.0 | 90.5 µs | 31.4 µs | 2.88 |
-| [`scale`](../pkgs/scale) `read` | 1,000 records | `parity-scale-codec` 3.8.0 | 142 µs | 117 µs | 1.22 |
-| [`scale`](../pkgs/scale) `write` | 1,000 records | `parity-scale-codec` 3.8.0 | 53.6 µs | 28.4 µs | 1.89 |
-| [`seahash`](../pkgs/seahash) `hash` | 64 KiB | `seahash` 4.1.0 | 11.9 µs | 12.0 µs | 1.00 |
-| [`security`](../pkgs/security) `level` | 500 names | `unicode-security` 0.1.3 | 97.9 µs | 73.1 µs | 1.34 |
-| [`security`](../pkgs/security) `skeleton` | 32 KiB in many scripts | `unicode-security` 0.1.3 | 775 µs | 514 µs | 1.51 |
-| [`segmentation`](../pkgs/segmentation) `sentences` | 64 KiB of text in many scripts | `unicode-segmentation` 1.14.0 | 517 µs | 287 µs | 1.80 |
-| [`segmentation`](../pkgs/segmentation) `words` | 64 KiB of text in many scripts | `unicode-segmentation` 1.14.0 | 568 µs | 333 µs | 1.71 |
-| [`segmentation`](../pkgs/segmentation) `words_ascii` | 64 KiB of ASCII text | `unicode-segmentation` 1.14.0 | 254 µs | 258 µs | 0.99 |
-| [`selectors`](../pkgs/selectors) `select` | Four selectors on a page of 40 KiB | `scraper` 0.27.0 | 72.5 µs | 74.2 µs | 0.98 |
-| [`shellexpand`](../pkgs/shellexpand) `expand` | 500 paths | `shellexpand` 3.1.2 | 57.1 µs | 48.0 µs | 1.19 |
-| [`shlex`](../pkgs/shlex) `join` | Quote and join 1,000 words | `shlex` 1.3.0 | 77.7 µs | 33.2 µs | 2.34 |
-| [`shlex`](../pkgs/shlex) `split` | Split 1,000 quoted words | `shlex` 1.3.0 | 109 µs | 53.7 µs | 2.03 |
-| [`slug`](../pkgs/slug) `slugify` | Titles in many scripts, 32 KiB in all | `slug` 0.1.6 | 114 µs | 120 µs | 0.94 |
-| [`smallvec`](../pkgs/smallvec) `push` | Fill 2,000 lists of 4 numbers without the heap | `smallvec` 1.16.7 | 8.48 µs | 13.9 µs | 0.61 |
-| [`smallvec`](../pkgs/smallvec) `spill` | Fill 1,000 lists of 8 numbers, 4 of them without the heap | `smallvec` 1.16.7 | 23.2 µs | 26.2 µs | 0.88 |
-| [`smawk`](../pkgs/smawk) `online` | Online column minima of 2,000 columns | `smawk` 0.3.3 | 63.5 µs | 64.9 µs | 0.98 |
-| [`sourcemap`](../pkgs/sourcemap) `lookup` | 1,000 places among 3,000 mappings | `sourcemap` 9.3.2 | 44.7 µs | 29.5 µs | 1.51 |
-| [`sourcemap`](../pkgs/sourcemap) `parse` | 3,000 mappings | `sourcemap` 9.3.2 | 130 µs | 54.9 µs | 2.38 |
-| [`spdx`](../pkgs/spdx) `allows` | Parse and decide 500 expressions | `spdx` 0.13.8 | 173 µs | 118 µs | 1.46 |
-| [`stats`](../pkgs/stats) `gamma_p` | 1,000 values | `statrs` 0.19.1 | 92.2 µs | 74.5 µs | 1.24 |
-| [`stats`](../pkgs/stats) `normal_cdf` | 2,000 values | `statrs` 0.19.1 | 19.8 µs | 13.7 µs | 1.44 |
-| [`stats`](../pkgs/stats) `student_quantile` | 200 values | `statrs` 0.19.1 | 130 µs | 108 µs | 1.20 |
-| [`stemmer`](../pkgs/stemmer) `english` | 5,000 words | `rust-stemmers` 1.2.0 | 864 µs | 644 µs | 1.34 |
-| [`stringprep`](../pkgs/stringprep) `saslprep` | 1,000 names in many scripts | `stringprep` 0.1.5 | 127 µs | 120 µs | 1.06 |
-| [`strsim`](../pkgs/strsim) `damerau` | Damerau-Levenshtein, 200 pairs of names | `strsim` 0.11.1 | 386 µs | 195 µs | 1.98 |
-| [`strsim`](../pkgs/strsim) `jaro_winkler` | 200 pairs of names | `strsim` 0.11.1 | 145 µs | 70.7 µs | 2.05 |
-| [`strsim`](../pkgs/strsim) `levenshtein` | 200 pairs of names | `strsim` 0.11.1 | 125 µs | 72.2 µs | 1.73 |
-| [`structured_fields`](../pkgs/structured_fields) `dictionary` | 500 headers | `sfv` 0.17.0 | 634 µs | 403 µs | 1.57 |
-| [`terminfo`](../pkgs/terminfo) `expand` | Move the cursor 200 times, set 200 colours | `terminfo` 0.9.0 | 108 µs | 40.9 µs | 2.63 |
-| [`terminfo`](../pkgs/terminfo) `parse` | One entry with 133 strings | `terminfo` 0.9.0 | 19.3 µs | 7.40 µs | 2.61 |
-| [`textwrap`](../pkgs/textwrap) `first_fit` | 64 KiB of English to 72 columns | `textwrap` 0.16.4 | 696 µs | 455 µs | 1.53 |
-| [`textwrap`](../pkgs/textwrap) `optimal_fit` | 64 KiB of English to 72 columns | `textwrap` 0.16.4 | 2.17 ms | 1.27 ms | 1.70 |
-| [`tiff`](../pkgs/tiff) `read` | 200 x 200 pixels in RGB, LZW | `tiff` 0.11.3 | 662 µs | 476 µs | 1.39 |
-| [`tinytemplate`](../pkgs/tinytemplate) `render` | A table of 200 rows | `tinytemplate` 1.2.1 | 66.7 µs | 57.5 µs | 1.16 |
-| [`tree`](../pkgs/tree) `show` | 1,000 nodes | `termtree` 1.0.0 | 37.8 µs | 21.8 µs | 1.73 |
-| [`truncate`](../pkgs/truncate) `end` | 1,000 names to 12 columns | `unicode-truncate` 2.0.1 | 66.2 µs | 61.8 µs | 1.07 |
-| [`ttf`](../pkgs/ttf) `outline` | Outlines of 200 characters | `ttf-parser` 0.25.1 | 77.8 µs | 77.6 µs | 1.00 |
-| [`twofish`](../pkgs/twofish) `cbc` | Twofish-256-CBC of 64 KiB | `twofish` 0.8.0 | 25.1 ms | 384 µs | 65.39 |
-| [`ucd`](../pkgs/ucd) `identifiers` | Which characters of 64 KiB can start or continue a name | `unicode-ident` 1.0.27 | 123 µs | 192 µs | 0.64 |
-| [`ucd`](../pkgs/ucd) `script` | The script of each character in 64 KiB | `unicode-script` 0.5.9 | 789 µs | 199 µs | 3.97 |
-| [`ulid`](../pkgs/ulid) `format` | 1,000 identifiers | `ulid` 3.0.0 | 30.3 µs | 23.6 µs | 1.29 |
-| [`ulid`](../pkgs/ulid) `parse` | 1,000 identifiers | `ulid` 3.0.0 | 10.0 µs | 9.28 µs | 1.08 |
-| [`unescaper`](../pkgs/unescaper) `unescape` | 64 KiB with an escape in most sentences | `unescaper` 0.2.0 | 280 µs | 44.0 µs | 6.36 |
-| [`union_find`](../pkgs/union_find) `union` | 10,000 unions of 10,000 keys, then find each | `ena` 0.14.4 | 275 µs | 251 µs | 1.09 |
-| [`unit_prefix`](../pkgs/unit_prefix) `decimal` | 10,000 numbers | `unit-prefix` 0.5.2 | 66.7 µs | 64.7 µs | 1.03 |
-| [`version`](../pkgs/version) `compare` | 1,000 pairs | `version-compare` 0.2.2 | 108 µs | 26.7 µs | 4.04 |
-| [`wildmatch`](../pkgs/wildmatch) `matches` | Two patterns against 1,000 names | `wildmatch` 2.7.0 | 100 µs | 88.3 µs | 1.13 |
-| [`winnow`](../pkgs/winnow) `sum` | Evaluate 16 KiB of nested sums | `winnow` 1.0.5 | 60.1 µs | 64.7 µs | 0.93 |
-| [`y4m`](../pkgs/y4m) `copy` | Read and write 20 frames of 160 x 120 | `y4m` 0.8.0 | 49.6 µs | 37.2 µs | 1.33 |
-| [`z85`](../pkgs/z85) `decode` | 80 KiB of text | `z85` 3.0.7 | 51.4 µs | 38.0 µs | 1.35 |
-| [`z85`](../pkgs/z85) `encode` | 64 KiB | `z85` 3.0.7 | 66.9 µs | 69.2 µs | 0.97 |
-| [`zerotrie`](../pkgs/zerotrie) `build` | Build a trie of 4,000 paths | `zerotrie` 0.2.5 | 2.83 ms | 1.27 ms | 2.23 |
-| [`zerotrie`](../pkgs/zerotrie) `get` | Look up 4,000 paths | `zerotrie` 0.2.5 | 553 µs | 502 µs | 1.10 |
-| [`zopfli`](../pkgs/zopfli) `deflate` | 8 KiB of text, 5 iterations | `zopfli` 0.8.4 | 16.5 ms | 16.4 ms | 1.01 |
+| [`robust`](../pkgs/robust) `orient2d` | 10,000 triangles, half of them almost flat | `robust` 1.2.0 | 116 µs | 60.2 µs | 1.92 |
+| [`roff`](../pkgs/roff) `render` | 2,000 pieces of text | `roff` 1.1.1 | 278 µs | 54.7 µs | 5.08 |
+| [`ron`](../pkgs/ron) `parse` | 300 records | `ron` 0.12.3 | 1.02 ms | 311 µs | 3.29 |
+| [`ron`](../pkgs/ron) `print` | 300 records | `ron` 0.12.3 | 395 µs | 237 µs | 1.67 |
+| [`rope`](../pkgs/rope) `edit` | 1,000 insertions and removals in 64 KiB | `ropey` 1.6.1 | 173 µs | 136 µs | 1.27 |
+| [`rope`](../pkgs/rope) `lines` | Read 500 lines and their positions in 64 KiB | `ropey` 1.6.1 | 182 µs | 172 µs | 1.06 |
+| [`rtree`](../pkgs/rtree) `bulk` | Build a tree of 5,000 points | `rstar` 0.14.0 | 558 µs | 454 µs | 1.23 |
+| [`rtree`](../pkgs/rtree) `insert` | Insert 1,000 points one by one | `rstar` 0.14.0 | 535 µs | 232 µs | 2.31 |
+| [`rtree`](../pkgs/rtree) `search` | 200 rectangles and 200 nearest points among 5,000 | `rstar` 0.14.0 | 251 µs | 182 µs | 1.38 |
+| [`salsa20`](../pkgs/salsa20) `secretbox` | XSalsa20-Poly1305 of 64 KiB | `crypto_secretbox` 0.1.1 | 99.7 µs | 41.5 µs | 2.40 |
+| [`salsa20`](../pkgs/salsa20) `stream` | 64 KiB | `salsa20` 0.11.0 | 86.1 µs | 30.0 µs | 2.87 |
+| [`scale`](../pkgs/scale) `read` | 1,000 records | `parity-scale-codec` 3.8.0 | 143 µs | 119 µs | 1.20 |
+| [`scale`](../pkgs/scale) `write` | 1,000 records | `parity-scale-codec` 3.8.0 | 55.1 µs | 27.4 µs | 2.01 |
+| [`seahash`](../pkgs/seahash) `hash` | 64 KiB | `seahash` 4.1.0 | 11.4 µs | 11.4 µs | 1.00 |
+| [`security`](../pkgs/security) `level` | 500 names | `unicode-security` 0.1.3 | 97.9 µs | 73.7 µs | 1.33 |
+| [`security`](../pkgs/security) `skeleton` | 32 KiB in many scripts | `unicode-security` 0.1.3 | 784 µs | 528 µs | 1.48 |
+| [`segment_tree`](../pkgs/segment_tree) `fenwick` | Add to 5,000 of 4,096 numbers, sum a prefix each time | `ac-library-rs` 0.2.0 | 66.0 µs | 88.3 µs | 0.75 |
+| [`segment_tree`](../pkgs/segment_tree) `join` | Set 5,000 of 4,096 numbers, ask for the least of a range each time | `ac-library-rs` 0.2.0 | 276 µs | 241 µs | 1.15 |
+| [`segment_tree`](../pkgs/segment_tree) `lazy` | 2,000 changes and queries of ranges of 4,096 numbers | `ac-library-rs` 0.2.0 | 672 µs | 809 µs | 0.83 |
+| [`segmentation`](../pkgs/segmentation) `sentences` | 64 KiB of text in many scripts | `unicode-segmentation` 1.14.0 | 488 µs | 275 µs | 1.77 |
+| [`segmentation`](../pkgs/segmentation) `words` | 64 KiB of text in many scripts | `unicode-segmentation` 1.14.0 | 542 µs | 328 µs | 1.65 |
+| [`segmentation`](../pkgs/segmentation) `words_ascii` | 64 KiB of ASCII text | `unicode-segmentation` 1.14.0 | 252 µs | 255 µs | 0.99 |
+| [`selectors`](../pkgs/selectors) `select` | Four selectors on a page of 40 KiB | `scraper` 0.27.0 | 70.5 µs | 71.3 µs | 0.99 |
+| [`shellexpand`](../pkgs/shellexpand) `expand` | 500 paths | `shellexpand` 3.1.2 | 58.3 µs | 50.4 µs | 1.16 |
+| [`shlex`](../pkgs/shlex) `join` | Quote and join 1,000 words | `shlex` 1.3.0 | 77.1 µs | 32.7 µs | 2.36 |
+| [`shlex`](../pkgs/shlex) `split` | Split 1,000 quoted words | `shlex` 1.3.0 | 77.2 µs | 52.2 µs | 1.48 |
+| [`slug`](../pkgs/slug) `slugify` | Titles in many scripts, 32 KiB in all | `slug` 0.1.6 | 113 µs | 120 µs | 0.94 |
+| [`smallvec`](../pkgs/smallvec) `push` | Fill 2,000 lists of 4 numbers without the heap | `smallvec` 1.16.7 | 8.20 µs | 13.4 µs | 0.61 |
+| [`smallvec`](../pkgs/smallvec) `spill` | Fill 1,000 lists of 8 numbers, 4 of them without the heap | `smallvec` 1.16.7 | 22.9 µs | 25.7 µs | 0.89 |
+| [`smawk`](../pkgs/smawk) `online` | Online column minima of 2,000 columns | `smawk` 0.3.3 | 63.1 µs | 65.2 µs | 0.97 |
+| [`sourcemap`](../pkgs/sourcemap) `lookup` | 1,000 places among 3,000 mappings | `sourcemap` 9.3.2 | 44.7 µs | 29.3 µs | 1.52 |
+| [`sourcemap`](../pkgs/sourcemap) `parse` | 3,000 mappings | `sourcemap` 9.3.2 | 131 µs | 54.2 µs | 2.42 |
+| [`spdx`](../pkgs/spdx) `allows` | Parse and decide 500 expressions | `spdx` 0.13.8 | 170 µs | 116 µs | 1.47 |
+| [`stats`](../pkgs/stats) `gamma_p` | 1,000 values | `statrs` 0.19.1 | 91.7 µs | 74.9 µs | 1.22 |
+| [`stats`](../pkgs/stats) `normal_cdf` | 2,000 values | `statrs` 0.19.1 | 22.2 µs | 14.1 µs | 1.57 |
+| [`stats`](../pkgs/stats) `student_quantile` | 200 values | `statrs` 0.19.1 | 130 µs | 110 µs | 1.18 |
+| [`stemmer`](../pkgs/stemmer) `english` | 5,000 words | `rust-stemmers` 1.2.0 | 895 µs | 638 µs | 1.40 |
+| [`stringprep`](../pkgs/stringprep) `saslprep` | 1,000 names in many scripts | `stringprep` 0.1.5 | 126 µs | 121 µs | 1.05 |
+| [`strsim`](../pkgs/strsim) `damerau` | Damerau-Levenshtein, 200 pairs of names | `strsim` 0.11.1 | 398 µs | 193 µs | 2.06 |
+| [`strsim`](../pkgs/strsim) `jaro_winkler` | 200 pairs of names | `strsim` 0.11.1 | 138 µs | 68.3 µs | 2.02 |
+| [`strsim`](../pkgs/strsim) `levenshtein` | 200 pairs of names | `strsim` 0.11.1 | 132 µs | 71.7 µs | 1.85 |
+| [`structured_fields`](../pkgs/structured_fields) `dictionary` | 500 headers | `sfv` 0.17.0 | 655 µs | 431 µs | 1.52 |
+| [`succinct`](../pkgs/succinct) `elias_fano` | Pack 10,000 rising numbers, read them, find 5,000 others | `sucds` 0.11.0 | 838 µs | 273 µs | 3.06 |
+| [`succinct`](../pkgs/succinct) `rank_select` | 10,000 ranks and selects in 256 K bits | `sucds` 0.11.0 | 159 µs | 136 µs | 1.18 |
+| [`succinct`](../pkgs/succinct) `wavelet` | Ranks, selects and medians in 10,000 numbers | `sucds` 0.11.0 | 761 µs | 863 µs | 0.88 |
+| [`suffix_array`](../pkgs/suffix_array) `sort` | Sort the suffixes of a text of 100 KB | `divsufsort` 2.0.0 | 3.45 ms | 2.42 ms | 1.42 |
+| [`terminfo`](../pkgs/terminfo) `expand` | Move the cursor 200 times, set 200 colours | `terminfo` 0.9.0 | 108 µs | 41.5 µs | 2.61 |
+| [`terminfo`](../pkgs/terminfo) `parse` | One entry with 133 strings | `terminfo` 0.9.0 | 19.1 µs | 7.19 µs | 2.66 |
+| [`textwrap`](../pkgs/textwrap) `first_fit` | 64 KiB of English to 72 columns | `textwrap` 0.16.4 | 733 µs | 461 µs | 1.59 |
+| [`textwrap`](../pkgs/textwrap) `optimal_fit` | 64 KiB of English to 72 columns | `textwrap` 0.16.4 | 2.10 ms | 1.20 ms | 1.75 |
+| [`tiff`](../pkgs/tiff) `read` | 200 x 200 pixels in RGB, LZW | `tiff` 0.11.3 | 642 µs | 467 µs | 1.38 |
+| [`tinytemplate`](../pkgs/tinytemplate) `render` | A table of 200 rows | `tinytemplate` 1.2.1 | 66.8 µs | 57.7 µs | 1.16 |
+| [`tree`](../pkgs/tree) `show` | 1,000 nodes | `termtree` 1.0.0 | 38.6 µs | 21.9 µs | 1.76 |
+| [`truncate`](../pkgs/truncate) `end` | 1,000 names to 12 columns | `unicode-truncate` 2.0.1 | 66.7 µs | 61.9 µs | 1.08 |
+| [`ttf`](../pkgs/ttf) `outline` | Outlines of 200 characters | `ttf-parser` 0.25.1 | 77.2 µs | 78.9 µs | 0.98 |
+| [`twofish`](../pkgs/twofish) `cbc` | Twofish-256-CBC of 64 KiB | `twofish` 0.8.0 | 24.0 ms | 373 µs | 64.28 |
+| [`ucd`](../pkgs/ucd) `identifiers` | Which characters of 64 KiB can start or continue a name | `unicode-ident` 1.0.27 | 120 µs | 193 µs | 0.62 |
+| [`ucd`](../pkgs/ucd) `script` | The script of each character in 64 KiB | `unicode-script` 0.5.9 | 785 µs | 191 µs | 4.12 |
+| [`ulid`](../pkgs/ulid) `format` | 1,000 identifiers | `ulid` 3.0.0 | 29.0 µs | 22.7 µs | 1.28 |
+| [`ulid`](../pkgs/ulid) `parse` | 1,000 identifiers | `ulid` 3.0.0 | 10.1 µs | 8.81 µs | 1.14 |
+| [`unescaper`](../pkgs/unescaper) `unescape` | 64 KiB with an escape in most sentences | `unescaper` 0.2.0 | 280 µs | 45.4 µs | 6.17 |
+| [`union_find`](../pkgs/union_find) `union` | 10,000 unions of 10,000 keys, then find each | `ena` 0.14.4 | 267 µs | 245 µs | 1.09 |
+| [`unit_prefix`](../pkgs/unit_prefix) `decimal` | 10,000 numbers | `unit-prefix` 0.5.2 | 66.8 µs | 69.1 µs | 0.97 |
+| [`version`](../pkgs/version) `compare` | 1,000 pairs | `version-compare` 0.2.2 | 106 µs | 25.7 µs | 4.12 |
+| [`wildmatch`](../pkgs/wildmatch) `matches` | Two patterns against 1,000 names | `wildmatch` 2.7.0 | 97.1 µs | 89.5 µs | 1.08 |
+| [`winnow`](../pkgs/winnow) `sum` | Evaluate 16 KiB of nested sums | `winnow` 1.0.5 | 62.6 µs | 63.5 µs | 0.99 |
+| [`y4m`](../pkgs/y4m) `copy` | Read and write 20 frames of 160 x 120 | `y4m` 0.8.0 | 50.1 µs | 36.6 µs | 1.37 |
+| [`z85`](../pkgs/z85) `decode` | 80 KiB of text | `z85` 3.0.7 | 51.2 µs | 38.0 µs | 1.35 |
+| [`z85`](../pkgs/z85) `encode` | 64 KiB | `z85` 3.0.7 | 67.3 µs | 70.1 µs | 0.96 |
+| [`zerotrie`](../pkgs/zerotrie) `build` | Build a trie of 4,000 paths | `zerotrie` 0.2.5 | 2.79 ms | 1.29 ms | 2.16 |
+| [`zerotrie`](../pkgs/zerotrie) `get` | Look up 4,000 paths | `zerotrie` 0.2.5 | 575 µs | 505 µs | 1.14 |
+| [`zopfli`](../pkgs/zopfli) `deflate` | 8 KiB of text, 5 iterations | `zopfli` 0.8.4 | 16.0 ms | 15.6 ms | 1.03 |
 <!-- /results -->
 
 ## What made ports slow, and what fixed them
 
-In the first measurement, 68 scenes took more than twice as long as the crate, and the median ratio was 0.78. Now it is 8 scenes, 7 of them AES, and the median is 1.31. The instructions each function executes were counted with Valgrind, and the code was read. Most of the slow ones had one of these causes. The numbers are the ratios before and after the change, so they can differ a little from the table above, which was measured later.
+In the first measurement, 68 scenes took more than twice as long as the crate, and the median ratio was 0.78. Now it is 7 scenes, all of them AES, and the median is 1.24. The instructions each function executes were counted with Valgrind, and the code was read. Most of the slow ones had one of these causes. The numbers are the ratios before and after the change, so they can differ a little from the table above, which was measured later.
 
 | Cause | Scenes | Change |
 | --- | --- | --- |
@@ -318,6 +327,8 @@ Three more use a function that was added to the port for this. `maxminddb.lookup
 - **`json_schema`.** The port counts its steps so that a schema can't run for ever, and `std.json` keeps numbers as text until they are compared.
 - **`ucd.identifiers`, `complex.exp`.** Most of the time is in `str.chars`, `exp` and `sin_cos` of the standard library.
 - **`litemap.insert`.** Everything behind the new pair has to move. The standard library moves many elements at once only for types that are `Copy`, so the port moves them one by one.
+- **`segment_tree`.** Each step up or down the tree is a few additions, and Blood checks each of them for overflow, and each place for the bounds.
+- **`persistent`.** A node of the sorted map is found by its number in a list, and its keys are in a `Vec` of their own. So each step down loads two more addresses and checks a bound, where the crate follows one pointer to a node that holds its keys.
 - **`smallvec`, `langid`.** No single place stands out. These are short operations, where a check of the bounds or a value read back from memory already shows.
 
 ## Why some are faster

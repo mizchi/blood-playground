@@ -25,8 +25,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `read` | 1,000 records | `parity-scale-codec` 3.8.0 | 1.22 |
-| `write` | 1,000 records | `parity-scale-codec` 3.8.0 | 1.89 |
+| `read` | 1,000 records | `parity-scale-codec` 3.8.0 | 1.20 |
+| `write` | 1,000 records | `parity-scale-codec` 3.8.0 | 2.01 |
 <!-- /speed -->
 
 ## Differences from the crate

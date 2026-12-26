@@ -27,7 +27,7 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `build` | Build a tree of 5,000 intervals | `sif-itree` 0.4.1 | 0.74 |
+| `build` | Build a tree of 5,000 intervals | `sif-itree` 0.4.1 | 0.78 |
 | `query` | 2,000 queries of 5,000 intervals | `sif-itree` 0.4.1 | 0.76 |
 <!-- /speed -->
 

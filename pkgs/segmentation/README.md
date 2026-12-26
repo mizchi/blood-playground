@@ -20,8 +20,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `sentences` | 64 KiB of text in many scripts | `unicode-segmentation` 1.14.0 | 1.80 |
-| `words` | 64 KiB of text in many scripts | `unicode-segmentation` 1.14.0 | 1.71 |
+| `sentences` | 64 KiB of text in many scripts | `unicode-segmentation` 1.14.0 | 1.77 |
+| `words` | 64 KiB of text in many scripts | `unicode-segmentation` 1.14.0 | 1.65 |
 | `words_ascii` | 64 KiB of ASCII text | `unicode-segmentation` 1.14.0 | 0.99 |
 <!-- /speed -->
 

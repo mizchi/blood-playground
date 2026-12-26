@@ -20,9 +20,9 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `nfc` | 64 KiB of text in many scripts | `unicode-normalization` 0.1.26 | 1.77 |
-| `nfd` | 64 KiB of text in many scripts | `unicode-normalization` 0.1.26 | 1.32 |
-| `nfkc_ascii` | 64 KiB of ASCII text | `unicode-normalization` 0.1.26 | 5.66 |
+| `nfc` | 64 KiB of text in many scripts | `unicode-normalization` 0.1.26 | 1.71 |
+| `nfd` | 64 KiB of text in many scripts | `unicode-normalization` 0.1.26 | 1.31 |
+| `nfkc_ascii` | 64 KiB of ASCII text | `unicode-normalization` 0.1.26 | 5.65 |
 <!-- /speed -->
 
 ## Differences from the crates

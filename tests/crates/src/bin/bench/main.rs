@@ -9,6 +9,7 @@ mod input;
 mod media;
 mod persistent;
 mod strings;
+mod structures;
 mod structs;
 mod web;
 
@@ -275,7 +276,7 @@ fn main() {
         }
         return;
     }
-    for bench in [basic::all(), crypto::all(), data::all(), formats::all(), strings::all(), structs::all(), indexes::all(), persistent::all(), media::all(), web::all()].into_iter().flatten() {
+    for bench in [basic::all(), crypto::all(), data::all(), formats::all(), strings::all(), structs::all(), indexes::all(), structures::all(), persistent::all(), media::all(), web::all()].into_iter().flatten() {
         let package = bench.name.split('.').next().unwrap();
         if only.is_empty() || only.iter().any(|o| o == package || o == bench.name) {
             println!("{}", measure(&bench, samples));

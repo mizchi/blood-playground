@@ -25,8 +25,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `logic` | Or, and, xor and count of 100,000 bits | `bit-vec` 0.8.0 | 1.28 |
-| `push` | Push 20,000 bits and set 5,000 | `bit-vec` 0.8.0 | 1.67 |
+| `logic` | Or, and, xor and count of 100,000 bits | `bit-vec` 0.8.0 | 1.25 |
+| `push` | Push 20,000 bits and set 5,000 | `bit-vec` 0.8.0 | 1.83 |
 | `read` | Read 100,000 bits one by one | `bit-vec` 0.8.0 | 1.06 |
 <!-- /speed -->
 
