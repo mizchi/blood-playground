@@ -13,6 +13,28 @@ test "a point on the circle and one just inside" {
     assert in_circle(a, b, c, [0.0, -0.9999999999999999]) > 0.0
 }
 
+test "a circle decided early has the sign of the exact computation" {
+    let r = std.rand.seeded(2)
+    let (inside, outside, on) = (0u64, 0u64, 0u64)
+    for k in 0..6000u64 {
+        // 整数の格子、0.1 おきの格子、同じ円のすぐ近くの点を順に試す。
+        let p: Vec<[f64; 2]> = [[r.below(9).to_f64() * (if k % 3 == 1 { 0.1 } else { 1.0 }), r.below(9).to_f64() * (if k % 3 == 1 { 0.1 } else { 1.0 })] for _ in 0..4]
+        if k % 3 == 2 {
+            for q in mut p {
+                let turn = r.below(1 << 53).to_f64() / 1433540263541057.0
+                q = [turn.cos() * 0.7 + 0.1, turn.sin() * 0.7 + 0.3]
+            }
+        }
+        if orient2d(p[0], p[1], p[2]) == 0.0 { continue }
+        let got = in_circle(p[0], p[1], p[2], p[3])
+        let exact: Exact = circle(p[0], p[1], p[2], p[3])
+        let want = if exact.parts.is_empty() { 0.0 } else { exact.parts[exact.parts.len() - 1] }
+        assert (got > 0.0) == (want > 0.0) && (got < 0.0) == (want < 0.0)
+        if want > 0.0 { inside += 1 } else if want < 0.0 { outside += 1 } else { on += 1 }
+    }
+    assert inside > 500 && outside > 500 && on > 100
+}
+
 test "途中で答えを出しても、誤差のない計算と符号が同じ" {
     let r = std.rand.seeded(1)
     let left: u64 = 0

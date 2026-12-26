@@ -145,6 +145,7 @@ The copyright and licence are those of the original crate. Where a crate offers 
 | smallvec | 1.16.7 | MIT OR Apache-2.0 | Copyright (c) 2018 The Servo Project Developers |
 | smawk | 0.3.3 | MIT | Copyright (c) 2017 Martin Geisler |
 | sourcemap | 9.3.2 | BSD-3-Clause | Copyright (c) 2016 by Armin Ronacher. |
+| spade | 2.15.1 | MIT OR Apache-2.0 | Copyright (c) 2017 The Spade Developers |
 | spdx | 0.13.8 | Apache-2.0 | Authors: Embark, Jake Shadle |
 | statrs | 0.19.1 | MIT | Copyright (c) 2016 Michael Ma |
 | string-interner | 0.20.0 | MIT/Apache-2.0 | Copyright 2020 Robin Freyler<br>Copyright (c) 2020 by Robin Freyler |

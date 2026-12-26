@@ -1,0 +1,72 @@
+namespace delaunay
+
+// 粗い段は、すぐ下の段の頂点の 16 個に 1 個を持つ。
+priv const BRANCH: u64 = 16
+
+priv fn hint(t: Triangulation, at: [f64; 2]) -> u64 {
+    if !t.layered { return t.near }
+    let v = 0u64
+    for k in 1..t.layers.len() {
+        let layer = t.layers[t.layers.len() - 1 - k]
+        v = walk(layer, v, at) * BRANCH
+    }
+    v
+}
+
+// 頂点 v を繋いだ後に呼ぶ。
+priv fn note(mut t: Triangulation, v: u64) {
+    t.near = v
+    if !t.layered { return }
+    let at = t.spots[v]
+    let (index, rest) = (v, 0u64)
+    for layer in mut t.layers {
+        rest = index % BRANCH
+        index /= BRANCH
+        if rest != 0 { break }
+        layer.put(at)
+    }
+    if rest != 0 { return }
+    let first = if t.layers.is_empty() { at } else { t.layers[0].spots[0] }
+    let top = Triangulation.new()
+    add_vertex(mut top, first)
+    t.layers.push(top)
+}
+
+// 頂点 v が消え、moved なら最後の頂点がその番号になった後に呼ぶ。
+priv fn layer_remove(mut t: Triangulation, v: u64, moved: bool) {
+    if t.spots.is_empty() { t.layers = []; return }
+    let (step, below) = (BRANCH, t.spots.len())
+    let came = moved
+    for layer in mut t.layers {
+        if v % step == 0 {
+            // 入れ替わった頂点が、まだこの段になければ足す。
+            if came && (layer.len() - 1) * BRANCH != below { layer.put(t.spots[v]) }
+            layer.remove(v / step)
+        }
+        step *= BRANCH
+        if layer.len() > (below + BRANCH - 1) / BRANCH {
+            came = false
+            layer.remove(layer.len() - 1)
+        }
+        below = layer.len()
+    }
+    if t.layers.len() >= 2 && t.layers[t.layers.len() - 2].len() == 1 { t.layers.truncate(t.layers.len() - 1) }
+}
+// もう確かめた点を足す。
+priv fn Triangulation.put(mut t: Triangulation, at: [f64; 2]) {
+    let spot = find(t, at, t.near)
+    if !(spot is .On(.Vertex(_))) { t.near = add_vertex(mut t, at); connect(mut t, t.near, spot) }
+}
+
+// 粗い段を、頂点からまとめて作り直す。
+priv fn layer_all(mut t: Triangulation) {
+    t.layers = []
+    if t.spots.is_empty() { return }
+    let step = BRANCH
+    loop {
+        let some: Vec<[f64; 2]> = [t.spots[k * step] for k in 0..(t.spots.len() + step - 1) / step]
+        t.layers.push(built(some, [], { _, _ => {} }))
+        if step >= t.spots.len() { return }
+        step *= BRANCH
+    }
+}

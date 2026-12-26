@@ -1,0 +1,367 @@
+namespace delaunay
+
+priv const SQUARE: [[f64; 2]; 4] = [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]
+
+// 種から作る点。格子なら、同じ円や同じ線に乗る点が多く出る。
+priv fn scattered(seed: u64, count: u64, grid: bool = false) -> Vec<[f64; 2]> {
+    let x = seed.wrapping_mul(0x9E3779B97F4A7C15) | 1
+    let next = 0u64
+    let out: Vec<[f64; 2]> = []
+    for _ in 0..count {
+        let p = [0.0f64, 0.0]
+        for c in mut p {
+            x ^= x << 13; x ^= x >> 7; x ^= x << 17
+            next = x.wrapping_mul(0x2545F4914F6CDD1D) >> 40
+            c = if grid { (next % 12).to_f64() } else { next.to_f64() / 1000.0 }
+        }
+        out.push(p)
+    }
+    out
+}
+
+// つながり、向き、凸であること、動かせる辺がどれも Delaunay の条件を満たすことを確かめる。凸包の辺を丸めた場所で分けた後は、わずかにへこむことがあるので、凸かどうかは見ない。
+priv fn check_all(t: Triangulation, rounded: bool = false) {
+    for e in 0..2 * t.edge_count() {
+        assert t.prev(t.next(e)) == e && t.next(t.prev(e)) == e && t.from(t.next(e)) == t.to(e) && t.face(t.next(e)) == t.face(e)
+    }
+    for v in 0..t.len() { for e in t.around(v) { assert t.from(e) == v } }
+    for f in 1..=t.triangle_count() {
+        let c = t.corners(f)
+        assert robust.orient2d(t.position(c[0]), t.position(c[1]), t.position(c[2])) > 0.0
+    }
+    // オイラーの式。
+    if !t.is_flat() { assert t.len() + t.triangle_count() + 1 == t.edge_count() + 2 }
+    let hull = t.hull()
+    if !t.is_flat() && !rounded { for e in hull { assert robust.orient2d(t.position(t.from(e)), t.position(t.to(e)), t.position(t.to(t.next(e)))) <= 0.0 } }
+    let kept = 0u64
+    for k in 0..t.edge_count() {
+        let e = 2 * k
+        if t.is_kept(e) { kept += 1; continue }
+        if t.is_on_hull(e) { continue }
+        let c = t.corners(t.face(e))
+        assert robust.in_circle(t.position(c[0]), t.position(c[1]), t.position(c[2]), t.position(t.from(t.prev(e ^ 1)))) <= 0.0
+    }
+    assert kept == t.kept_count()
+}
+
+test "a square and its middle" {
+    let t = Triangulation.bulk(SQUARE)?
+    assert t.len() == 4 && t.triangle_count() == 2 && t.edge_count() == 5 && t.hull().len() == 4
+    let v = t.insert([2.0, 2.0])?
+    assert v == 4 && t.triangle_count() == 4 && t.around(v).len() == 4
+    assert t.insert([2.0, 2.0])? == 4 && t.len() == 5
+    check_all(t)
+    assert t.remove(0) == [0.0, 0.0] && t.len() == 4 && t.position(0) == [2.0, 2.0]
+    check_all(t)
+}
+
+test "points where a triangulation cannot grow are refused" {
+    let t = Triangulation.new()
+    assert (try t.insert([std.f64.NAN, 0.0])) is .Err(.NotANumber)
+    assert (try t.insert([1.0e61, 0.0])) is .Err(.TooLarge)
+    assert (try t.insert([0.0, 1.0e-43])) is .Err(.TooSmall)
+    assert (try Triangulation.bulk([[0.0, 0.0], [std.f64.INFINITY, 1.0]])) is .Err(.TooLarge)
+    assert t.is_empty() && t.nearest([0.0, 0.0]) is .None && t.locate([0.0, 0.0]) == .Nowhere
+}
+
+test "points on one line have edges but no triangles" {
+    let t = Triangulation.new()
+    for x in [3.0f64, 1.0, 2.0, 5.0, 4.0] { t.insert([x, x])? }
+    assert t.is_flat() && t.edge_count() == 4 && t.triangle_count() == 0
+    check_all(t)
+    assert t.locate([2.0, 2.0]) == .Vertex(2)
+    assert t.locate([2.5, 2.5]) is .Edge(_) && t.locate([0.0, 1.0]) is .Outside(_) && t.locate([9.0, 9.0]) is .Outside(_)
+    assert t.nearest([9.0, 0.0]) == .Some(4)
+    t.remove(2)
+    assert t.edge_count() == 3
+    // 線の延長にある点へ、外から線を引く。
+    assert t.along([0.0, 1.0], [9.0, 9.0]).is_empty() && t.along([0.0, 3.0], [3.0, 0.0]).len() == 1
+    t.insert([0.0, 1.0])?
+    assert t.triangle_count() == 3
+    check_all(t)
+    while !t.is_empty() { t.remove(t.len() / 2); check_all(t) }
+}
+
+test "insertion, removal and bulk loading keep every rule" (seed: u64) {
+    for grid in [false, true] {
+        let points = scattered(seed, 120, grid)
+        let t = Triangulation.new(seed % 2 == 0)
+        for p in points { t.insert(p)? }
+        check_all(t)
+        let b = Triangulation.bulk(points, seed % 3 == 0)?
+        check_all(b)
+        assert t.len() == b.len() && t.triangle_count() == b.triangle_count() && t.positions() == b.positions()
+        for k in 0..points.len() / 2 {
+            let v = k * 7919 % t.len()
+            let (at, last) = (t.position(v), t.position(t.len() - 1))
+            assert t.remove(v) == at && (v == t.len() || t.position(v) == last)
+        }
+        check_all(t)
+        for p in points[..30] { t.insert(p)? }
+        check_all(t)
+    }
+}
+
+// 粗い段が、すぐ下の段の 16 個おきの頂点と同じ場所にあることを確かめる。
+priv fn check_layers(t: Triangulation) {
+    let (points, k): (Vec<[f64; 2]>, u64) = (t.positions().to_vec(), 0)
+    while k < t.layers.len() {
+        points = [points[16 * i] for i in 0..(points.len() + 15) / 16]
+        assert t.layers[k].positions() == points
+        k += 1
+    }
+    assert points.len() == 1
+}
+
+test "layers follow every change" (seed: u64) {
+    let t = Triangulation.new(true)
+    for p in scattered(seed, 300, seed % 2 == 0) { t.insert(p)?; if t.len() % 7 == 0 { check_layers(t) } }
+    for k in 0..40u64 { let _ = t.keep_split(k * 13 % t.len(), k * 29 % t.len()) }
+    check_layers(t)
+    check_all(t)
+    t.refine(.{ most_added: .Some(100) })
+    check_layers(t)
+    while t.len() > 1 { t.remove(t.len() * 7 / 11); check_layers(t) }
+    t.remove(0)
+    assert t.is_empty() && t.layers.is_empty()
+    check_layers(Triangulation.bulk(scattered(seed, 257), true)?)
+}
+
+test "places are found with and without layers" (seed: u64) {
+    for layered in [false, true] {
+        let points = scattered(seed, 200)
+        let t = Triangulation.bulk(points, layered)?
+        for k in 0..40u64 { t.remove(k * 31 % t.len()) }
+        for p in points[..40] { t.insert(p)? }
+        for v in 0..t.len() { assert t.locate(t.position(v)) == .Vertex(v) && t.vertex_at(t.position(v)) == .Some(v) }
+        for q in scattered(seed ^ 77, 40) {
+            let near = 0u64
+            for v in 1..t.len() { if distance2(q, t.position(v)) < distance2(q, t.position(near)) { near = v } }
+            assert distance2(q, t.position(t.nearest(q) ?? 0)) == distance2(q, t.position(near))
+            match t.locate(q) {
+                .Face(f) => { for e in t.sides(f) { assert robust.orient2d(t.position(t.from(e)), t.position(t.to(e)), q) > 0.0 } },
+                .Outside(e) => { assert t.face(e) == 0 && robust.orient2d(t.position(t.from(e)), t.position(t.to(e)), q) > 0.0 },
+                _ => {},
+            }
+        }
+    }
+}
+
+test "kept edges stay through insertions" (seed: u64) {
+    let t = Triangulation.bulk(scattered(seed, 60, seed % 2 == 0))?
+    for k in 0..20u64 {
+        let (a, b) = (k * 13 % t.len(), k * 29 % t.len())
+        if a == b { continue }
+        let free = t.can_keep(a, b)
+        let edges = t.keep(a, b)
+        assert edges.is_empty() != free
+        if !free { continue }
+        assert t.from(edges[0]) == a && t.to(edges[edges.len() - 1]) == b
+        for k in 1..edges.len() { assert t.to(edges[k - 1]) == t.from(edges[k]) }
+        for e in edges { assert t.is_kept(e) }
+    }
+    check_all(t)
+    for p in scattered(seed ^ 5, 30, seed % 2 == 0) { t.insert(p)? }
+    check_all(t)
+    for k in 0..t.edge_count() { if k < t.edge_count() && t.is_kept(2 * k) { assert t.release(2 * k) && !t.release(2 * k); break } }
+    check_all(t)
+    for k in 0..30u64 { t.remove(k * 17 % t.len()) }
+    check_all(t)
+}
+
+test "a kept edge in the way" {
+    let t = Triangulation.bulk([[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]])?
+    assert t.keep(0, 2).len() == 1 && t.keep(1, 3).is_empty() && t.kept_count() == 1
+    assert t.kept_between([4.0, 0.0], [0.0, 4.0]).len() == 1
+    let both = t.keep_split(1, 3)
+    assert both.len() == 2 && t.len() == 5 && t.position(4) == [2.0, 2.0] && t.kept_count() == 4
+    check_all(t)
+}
+
+test "constraints given with the points" (seed: u64) {
+    let points = scattered(seed, 80, seed % 2 == 0)
+    let edges = [[k, (k * 7 + 3) % 80] for k in 0..60u64]
+    let left = 0u64
+    let t = constrained(points, edges) { _, _ => left += 1 }?
+    check_all(t)
+    assert t.kept_count() > 0 && left > 0
+}
+
+test "what a line meets" {
+    let t = Triangulation.new()
+    for y in 0..3u64 { for x in 0..3u64 { t.insert([x.to_f64(), y.to_f64()])? } }
+    let straight = t.along([-1.0, 1.0], [3.0, 1.0])
+    assert straight.len() == 5 && straight[0] == .Vertex(3) && straight[2] == .Vertex(4) && straight[4] == .Vertex(5)
+    assert straight[1] is .Along(e) && t.from(e) == 3 && t.to(e) == 4
+    // 線の両端が 1 本の辺の内側にあっても、辺は線と同じ向き。
+    for (from, to) in [(0.1f64, 0.3f64), (0.3, 0.1), (0.7, 0.9), (0.4, 0.6)] {
+        let inside = t.along([from, 1.0], [to, 1.0])
+        assert inside.len() == 1 && inside[0] is .Along(e) && (t.position(t.to(e))[0] > t.position(t.from(e))[0]) == (to > from)
+    }
+    assert t.along([0.5, -1.0], [0.5, 5.0]).len() >= 3 && t.along([-1.0, -1.0], [-1.0, 5.0]).is_empty()
+}
+
+test "circles and boxes hold the same as looking at every one" (seed: u64) {
+    let t = Triangulation.bulk(scattered(seed, 150, seed % 2 == 0))?
+    for k in 0..12u64 {
+        let (p, q) = (scattered(seed ^ k, 2, seed % 2 == 0)[0], scattered(seed ^ k, 2, seed % 2 == 0)[1])
+        let radius = distance2(p, q).sqrt() / 2.0
+        let found = t.vertices_in_circle(p, radius)
+        found.sort_unstable()
+        assert found == [v for v in 0..t.len() if distance2(p, t.position(v)) <= radius * radius]
+        let (low, high) = ([p[0].min(q[0]), p[1].min(q[1])], [p[0].max(q[0]), p[1].max(q[1])])
+        let inside = t.vertices_in_box(low, high)
+        inside.sort_unstable()
+        assert inside == [v for v in 0..t.len() if t.position(v)[0] >= low[0] && t.position(v)[0] <= high[0] && t.position(v)[1] >= low[1] && t.position(v)[1] <= high[1]]
+        let edges = t.edges_in_circle(p, radius)
+        edges.sort_unstable()
+        assert edges == [e for e in 0..t.edge_count() if distance2(p, t.nearest_on(2 * e, p)) <= radius * radius]
+        assert t.edges_in_box(low, high).len() >= inside.len()
+    }
+    assert t.edges_in_box([5.0, 5.0], [1.0, 1.0]).is_empty()
+    let (e, all) = (t.hull()[0], std.f64.INFINITY)
+    let (a, b) = (t.position(t.from(e)), t.position(t.to(e)))
+    // 点だけの長方形は、辺の上にあるときだけ触れる。
+    for q in [a, b] { assert t.edges_in_box(q, q).contains(e / 2) }
+    if seed % 2 == 0 { let q = [2.0 * b[0] - a[0], 2.0 * b[1] - a[1]]; assert !t.edges_in_box(q, q).contains(e / 2) }
+    assert t.edges_in_box([-all, -all], [all, all]).len() == t.edge_count() && t.vertices_in_box([-all, -all], [all, all]).len() == t.len()
+}
+
+priv fn height(p: [f64; 2]) -> f64 { 3.0 * p[0] - 2.0 * p[1] + 7.0 }
+test "a plane is read back as it is" (seed: u64) {
+    let t = Triangulation.bulk(scattered(seed, 100))?
+    let values: Vec<f64> = [height(p) for p in t.positions()]
+    let slopes = t.slopes(values)
+    for s in slopes { assert (s[0] - 3.0).abs() < 1.0e-6 && (s[1] + 2.0).abs() < 1.0e-6 }
+    let s = Sampler.new()
+    for q in scattered(seed ^ 3, 40) {
+        let want = height(q)
+        let .Some(z) = s.linear(t, values, q) else { assert t.locate(q) is .Outside(_); continue }
+        for z in [z, s.natural(t, values, q) ?? 0.0, s.smooth(t, values, slopes, q) ?? 0.0] { assert (z - want).abs() < 1.0e-3 }
+        let sum = 0.0
+        for w in s.natural_weights(t, q) { sum += w.share; assert w.share > -1.0e-9 }
+        assert (sum - 1.0).abs() < 1.0e-9
+    }
+    assert s.linear(t, values, [-1.0e9, 0.0]) is .None && s.natural(t, values, t.position(5)) == .Some(values[5])
+}
+
+// 丸めのぶんだけ直線から外れた点では、辺の途中の点が隣の三角形からはみ出しやすい。
+test "needles are refined, and split by kept edges, without turning over" (seed: u64) {
+    let points = [[0.3 + p[0], 0.1 + p[0] * 0.37] for p in scattered(seed, 40)]
+    let t = Triangulation.bulk(points)?
+    for k in 0..6u64 { let _ = t.keep_split((seed + k * 13) % t.len(), (seed + k * 29) % t.len()); check_all(t, true) }
+    t.refine(.{ most_added: .Some(300) })
+    check_all(t, true)
+    t.refine(.{ most_added: .Some(300), most_area: 0.0000000000000001, split_kept: false })
+    check_all(t, true)
+}
+
+// 留めた辺があって点がほぼ一直線に並ぶと、たどる探し方は同じ所を回ることがある。
+test "a place is found from every vertex among nearly straight points" (seed: u64) {
+    let points = [[0.3 + p[0], 0.1 + p[0] * 0.37] for p in scattered(seed, 40)]
+    let t = Triangulation.bulk(points)?
+    for k in 0..12u64 { let _ = t.keep((seed + k * 13) % t.len(), (seed + k * 29) % t.len()) }
+    let some = [[0.3 + p[0], 0.1 + p[0] * 0.37] for p in scattered(seed ^ 1, 6)]
+    some.push(t.position(seed % t.len()))
+    for p in some {
+        for v in 0..t.len() {
+            match t.locate(p, .Some(v)) {
+                .Vertex(w) => { assert t.position(w) == p },
+                .Edge(e) => { assert robust.orient2d(t.position(t.from(e)), t.position(t.to(e)), p) == 0.0 },
+                .Face(f) => { for e in t.sides(f) { assert robust.orient2d(t.position(t.from(e)), t.position(t.to(e)), p) > 0.0 } },
+                .Outside(e) => { assert t.is_on_hull(e) && robust.orient2d(t.position(t.from(e)), t.position(t.to(e)), p) > 0.0 },
+                .Nowhere => { assert false },
+            }
+        }
+    }
+}
+
+// 頂点 0 からたどると、いつまでも同じ三角形を回る例。
+test "a search that runs in circles still finds the place" {
+    let xs = [0.4297278399579227f64, 0.6554180972278119, 0.6451547611039132, 0.45237323683686553, 0.6643280197866261, 0.4678790026344359, 0.5653220957145095, 0.9286437776871026, 0.6967020760755986, 0.5217939617112279, 0.670395438047126, 0.5342316701542587, 0.6696026047691703, 1.025993558531627, 0.473893068684265, 0.7891239507123828, 0.656528407195583, 0.4583403698168695, 0.4612025413196534, 0.9593844953458757]
+    let ys = [0.1479993007844314f64, 0.23150469597429038, 0.2277072616084479, 0.15637809762964025, 0.23480136732105167, 0.1621152309747413, 0.19816917541436851, 0.33259819774422794, 0.24677976814797148, 0.1820637658331543, 0.2370463120774366, 0.1866657179570757, 0.236752963764593, 0.368617616656702, 0.16434043541317805, 0.28097586176358164, 0.2319155106623657, 0.1585859368322417, 0.15964494028827175, 0.343972263277974]
+    let t = Triangulation.bulk([[xs[k], ys[k]] for k in 0..xs.len()])?
+    t.keep(1, 0)
+    t.keep(13, 6)
+    let p = [0.5907573247794062f64, 0.2075802101683803]
+    for v in 0..t.len() {
+        let f = if t.locate(p, .Some(v)) is .Face(f) { f } else { 0 }
+        assert f != 0
+        for e in t.sides(f) { assert robust.orient2d(t.position(t.from(e)), t.position(t.to(e)), p) > 0.0 }
+    }
+}
+
+test "kept edges lead from one vertex to the other where they cross" (seed: u64) {
+    let t = Triangulation.bulk(scattered(seed, 30))?
+    for k in 0..12u64 {
+        let (a, b) = ((seed + k * 13) % t.len(), (seed * 7 + k * 29) % t.len())
+        let now = a
+        for e in t.keep_split(a, b) {
+            assert t.from(e) == now && t.is_kept(e)
+            now = t.to(e)
+        }
+        assert now == b
+        check_all(t, true)
+    }
+}
+
+// 前に辺を分けた頂点 r の脇には、丸めのために細い三角形 p r q が残る。次の線がそこを通っても、r へ曲がらない。
+test "a kept edge does not bend at a needle" {
+    let t = Triangulation.new()
+    let p = t.insert([12017.608036366073, 20684.874039772327])?
+    let q = t.insert([21322.245760100937, 23400.17369144546])?
+    let r = t.insert([19921.65584715238, 22991.450491716238])?
+    let from = t.insert([20682.8307185541, 22766.02446491313])?
+    let to = t.insert([19947.782578397164, 23558.51702144185])?
+    for (a, b) in [(p, r), (r, q), (p, q)] { t.keep(a, b) }
+    let way = t.keep_split(from, to)
+    assert way.len() == 3 && t.len() == 7 && t.from(way[0]) == from && t.to(way[2]) == to
+    for e in way[0..2] { assert t.to(e) >= 5 }
+    check_all(t, true)
+}
+
+test "points come and go after refinement" (seed: u64) {
+    let grid = seed % 2 == 0
+    let t = Triangulation.bulk(scattered(seed, 40, grid))?
+    if seed % 3 == 0 { for k in 0..6u64 { let _ = t.keep_split((seed + k * 13) % t.len(), (seed + k * 29) % t.len()) } }
+    t.refine(.{ most_added: .Some(120) })
+    check_all(t, true)
+    let shift = if grid { 3.0 } else { 4000.0 }
+    for p in scattered(seed ^ 1, 40, grid) { t.insert([p[0] * 1.5 - shift, p[1] * 1.5 - shift])? }
+    check_all(t, true)
+    for k in 0..t.len() / 2 { t.remove(k * 7919 % t.len()) }
+    check_all(t, true)
+}
+
+test "refinement widens the angles" {
+    let t = Triangulation.new()
+    // 四角い穴のある四角。
+    t.keep_path([[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], true)?
+    t.keep_path([[4.0, 4.0], [5.0, 4.0], [5.0, 5.0], [4.0, 5.0]], true)?
+    let r = t.refine(.{ skip_outside: true, most_area: 2.0 })
+    assert r.complete && !r.outside.is_empty()
+    check_all(t)
+    let hole = 0.0
+    for f in r.outside { hole += t.area(f) }
+    assert (hole - 1.0).abs() < 1.0e-9
+    for f in 1..=t.triangle_count() {
+        if r.outside.contains(f) { continue }
+        assert t.area(f) <= 2.0
+        for e in t.sides(f) { assert t.circle(f).radius2 <= t.length2(e) * 1.0000001 }
+    }
+    let cut = Triangulation.bulk([[0.0, 0.0], [100.0, 0.0], [100.0, 1.0]])?
+    assert !cut.refine(.{ most_added: .Some(2) }).complete && cut.len() == 5
+}
+
+test "Voronoi cells" {
+    let t = Triangulation.new()
+    for y in 0..3u64 { for x in 0..3u64 { t.insert([x.to_f64(), y.to_f64()])? } }
+    let .Some(cell) = t.cell(4) else { assert false; return }
+    for c in cell { assert (c[0] - 1.0).abs() == 0.5 && (c[1] - 1.0).abs() == 0.5 }
+    assert t.cell(0) is .None
+    let e = t.hull()[0]
+    let b = t.border(e)
+    assert b.from is .None && b.to.is_some()
+    let middle = t.nearest_on(e, [1.0, 1.0])
+    assert t.distance2(t.face(e ^ 1), middle) == 0.0
+}

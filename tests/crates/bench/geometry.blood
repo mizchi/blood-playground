@@ -1,0 +1,234 @@
+namespace oracle.bench
+
+// src/bin/bench/geometry.rs と対になる。
+
+priv fn point(n: u64, x: u64) -> [f64; 2] {
+    let (a, b) = ((x & 0xffff).to_f64(), (x >> 16 & 0xffff).to_f64())
+    match n % 8 {
+        0 => [a % 6.0, b % 6.0],
+        1 => [(a % 40.0) * 0.1, (b % 40.0) * 0.1],
+        2 => [a + b / 65536.0, b - a / 65536.0],
+        3 => [a % 30.0, if b < 60000.0 { 0.0 } else { b % 3.0 }],
+        4 => [a % 25.0, (a % 25.0) * 2.0 + (if b < 63000.0 { 0.0 } else { 1.0 })],
+        5 => { let t = (a % 48.0) * 0.1308996938995747; [(t.floor() * 7.0) % 5.0 - 2.0, b % 20.0] },
+        6 => [0.001 * (a % 300.0), 1000.0 * (b % 300.0)],
+        _ => { let t = (a * 65536.0 + b) / 4294967296.0; [0.3 + t, 0.1 + t * 0.37] },
+    }
+}
+priv fn points(i: Input) -> Vec<[f64; 2]> { [point(i.n, x) for x in i.xs] }
+
+priv fn place(mut o: Out, p: delaunay.Place) {
+    match p {
+        .Vertex(v) => o.nums([0, v]),
+        .Edge(e) => o.nums([1, e]),
+        .Face(f) => o.nums([2, f]),
+        .Outside(e) => o.nums([3, e]),
+        .Nowhere => o.nums([4, 0]),
+    }
+}
+priv fn whole(mut o: Out, t: delaunay.Triangulation) {
+    o.nums([t.len(), t.edge_count(), t.triangle_count() + 1, t.kept_count()])
+    for v in 0..t.len() { let p = t.position(v); o.float(p[0]); o.float(p[1]); let all = t.around(v); o.num(if all.is_empty() { 9999 } else { all[0] }) }
+    for e in 0..2 * t.edge_count() { o.nums([t.next(e), t.prev(e), t.face(e), t.from(e), if t.is_kept(e) { 1 } else { 0 }]) }
+    for f in 1..=t.triangle_count() { o.num(t.sides(f)[1]) }
+}
+priv fn edges(mut o: Out, all: [u64]) { o.nums(all); o.text("/") }
+
+priv fn delaunay_check(i: Input, mut o: Out) fails { delaunay.Error } {
+    let t = delaunay.Triangulation.new()
+    for k in 0..i.xs.len() {
+        let x = i.xs[k]
+        let (p, op) = (point(i.n, x >> 8), x & 63)
+        if t.is_empty() || op < 30 { o.num(t.insert(p, .Some((x >> 40) % (t.len() + 1)))?); continue }
+        let (a, b) = ((x >> 8) % t.len(), (x >> 24) % t.len())
+        let q = point(i.n, x >> 28)
+        if op < 37 {
+            let p = t.remove(a)
+            o.float(p[0])
+            o.float(p[1])
+        } else if op < 45 {
+            o.num(if t.can_keep(a, b) { 1 } else { 0 })
+            edges(mut o, t.keep(a, b))
+        } else if op < 48 {
+            edges(mut o, t.keep_split(a, b))
+        } else if op < 51 {
+            if t.edge_count() > 0 { o.num(if t.release((x >> 8) % (2 * t.edge_count())) { 1 } else { 0 }) }
+        } else if op < 56 {
+            let odd = t.is_flat() && t.edge_count() > 0 && robust.orient2d(t.position(t.from(0)), t.position(t.to(0)), q) == 0.0
+            if odd { o.text("line") } else if p == q { o.text("same") }
+            let all: Vec<delaunay.Meeting> = if odd || p == q { [] } else { t.along(p, q, .Some(0)) }
+            for j in 0..all.len() {
+                if j > 200 { o.text("long"); break }
+                match all[j] {
+                    .Edge(e) => o.nums([0, e]),
+                    .Vertex(v) => o.nums([1, v]),
+                    .Along(e) => o.nums([2, e]),
+                }
+            }
+        } else {
+            place(mut o, t.locate(p, .Some(a)))
+            place(mut o, t.locate([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0], .Some(b)))
+        }
+        if k % 8 == 0 { whole(mut o, t) }
+    }
+    whole(mut o, t)
+}
+
+priv fn exact(mut o: Out, x: f64) { if x.is_nan() { o.text("nan") } else { o.float(x + 0.0) } }
+priv fn shares(mut o: Out, all: [delaunay.Weight]) {
+    let first = 0u64
+    for k in 0..all.len() { if all[k].vertex < all[first].vertex { first = k } }
+    for k in 0..all.len() {
+        let w = all[(first + k) % all.len()]
+        o.num(w.vertex)
+        if w.share.is_nan() { o.text("nan") } else { o.near(w.share + 1.0) }
+    }
+}
+priv fn in_order(mut o: Out, all: [u64]) { let all = all.to_vec(); all.sort_unstable(); o.nums(all); o.text("/") }
+priv fn links(i: Input) -> Vec<[u64; 2]> {
+    let (out, n): (Vec<[u64; 2]>, u64) = ([], i.xs.len())
+    for x in i.xs {
+        if x >> 40 & 3 != 0 { continue }
+        let a = (x >> 32) % n
+        out.push([a, if x >> 42 & 1 == 0 { (a + (x >> 43 & 3)) % n } else { (x >> 48) % n }])
+    }
+    out
+}
+priv fn planned(i: Input) -> delaunay.Triangulation fails { delaunay.Error } {
+    let t = delaunay.Triangulation.new()
+    for p in points(i) { t.insert(p)? }
+    t
+}
+
+priv fn bulk_check(i: Input, mut o: Out) fails { delaunay.Error } {
+    let left: Vec<u64> = []
+    let edges: Vec<[u64; 2]> = if i.n >> 8 & 1 == 0 { [] } else { links(i) }
+    if edges.len() > 20 { edges.truncate(20) }
+    let t = delaunay.constrained(points(i), edges) { a, b => left.push(a * 10000 + b) }?
+    whole(mut o, t)
+    if t.len() == 1 { left.truncate(0) }
+    in_order(mut o, left)
+}
+priv fn shape_check(i: Input, mut o: Out) fails { delaunay.Error } {
+    let t = planned(i)?
+    for x in i.xs[..std.num.min(60, i.xs.len())] {
+        let (p, q) = (point(i.n, x >> 13), point(i.n, x >> 29))
+        let radius = [0.0f64, 1.0, 2.0, 0.3, (p[0] - q[0]).abs(), 100000.0][(x >> 7) % 6]
+        in_order(mut o, t.edges_in_circle(p, radius))
+        in_order(mut o, t.vertices_in_circle(p, radius))
+        let (low, high) = if x & 7 == 0 { (p, p) } else { ([p[0].min(q[0]), p[1].min(q[1])], [p[0].max(q[0]), p[1].max(q[1])]) }
+        in_order(mut o, t.edges_in_box(low, high))
+        in_order(mut o, t.vertices_in_box(low, high))
+    }
+}
+priv fn sample_check(i: Input, mut o: Out) fails { delaunay.Error } {
+    let t = planned(i)?
+    let s = delaunay.Sampler.new()
+    let values: Vec<f64> = [(v * 7919 % 101).to_f64() for v in 0..t.len()]
+    let slopes = t.slopes(values)
+    for s in slopes { exact(mut o, s[0]); exact(mut o, s[1]) }
+    if t.len() < 2 { return }
+    for x in i.xs[..std.num.min(60, i.xs.len())] {
+        let (p, q) = (point(i.n, x >> 13), point(i.n, x >> 29))
+        for p in [p, [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0], [p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25]] {
+            shares(mut o, s.linear_weights(t, p))
+            shares(mut o, s.natural_weights(t, p))
+            o.near((s.linear(t, values, p) ?? -1.0) + 100.0)
+            o.near((s.natural(t, values, p) ?? -1.0) + 100.0)
+            let z = s.smooth(t, values, slopes, p, 1.0) ?? -1.0
+            if z.is_nan() { o.text("nan") } else { o.near(z + 100.0) }
+        }
+    }
+}
+priv fn refine_check(i: Input, mut o: Out) fails { delaunay.Error } {
+    let t = planned(i)?
+    for p in links(i) { let (a, b) = (p[0] % t.len(), p[1] % t.len()); if a != b { let _ = t.keep(a, b) } }
+    let plan = delaunay.Refinement { most_added: .Some((i.n >> 8) % 300), skip_outside: i.n >> 20 & 1 == 1, split_kept: i.n >> 21 & 1 == 0 }
+    if i.n >> 22 & 1 == 1 { plan.ratio = delaunay.Refinement.ratio_of((i.n >> 24 & 31).to_f64()) }
+    if i.n >> 32 & 3 == 1 { plan.most_area = (i.n >> 34 & 15).to_f64() * 0.25 }
+    if i.n >> 38 & 3 == 1 { plan.least_area = (i.n >> 40 & 15).to_f64() * 0.05 }
+    let r = t.refine(plan)
+    whole(mut o, t)
+    o.num(if r.complete { 1 } else { 0 })
+    in_order(mut o, r.outside)
+}
+
+priv fn spots(i: Input) -> Vec<[f64; 2]> { [[i.fs[2 * k], i.fs[2 * k + 1]] for k in 0..i.fs.len() / 2] }
+priv fn paired(t: delaunay.Triangulation, i: Input) -> (delaunay.Triangulation, Vec<[f64; 2]>) { (t.clone(), [[i.xs[2 * k].to_f64() / 1000.0, i.xs[2 * k + 1].to_f64() / 1000.0] for k in 0..i.xs.len() / 2]) }
+priv fn inserted(points: [[f64; 2]], layered: bool) -> delaunay.Triangulation {
+    let t = delaunay.Triangulation.new(layered)
+    for p in points { let _ = try t.insert(p) }
+    t
+}
+// 辺の両端と向かいの頂点を、1 つの数にする。
+priv fn shape_of(t: delaunay.Triangulation) -> u64 {
+    let sum = 0u64
+    for f in 1..=t.triangle_count() { for v in t.corners(f) { sum = mix(sum, v) } }
+    sum
+}
+
+fn geometry(op: str, i: [Input], mut c: Clock, mut o: Out) -> bool {
+    match op {
+        "delaunay.check" => if (try delaunay_check(i[0], mut o)) is .Err(_) { o.text("failed") }
+        "delaunay.bulk_check" => if (try bulk_check(i[0], mut o)) is .Err(_) { o.text("failed") }
+        "delaunay.shape_check" => if (try shape_check(i[0], mut o)) is .Err(_) { o.text("failed") }
+        "delaunay.sample_check" => if (try sample_check(i[0], mut o)) is .Err(_) { o.text("failed") }
+        "delaunay.refine_check" => if (try refine_check(i[0], mut o)) is .Err(_) { o.text("failed") }
+        "delaunay.bulk" | "delaunay.grid" => {
+            let .Ok(t) = time(mut c, [spots(i[0])]) { p => try delaunay.Triangulation.bulk(p) } else { return false }
+            o.num(shape_of(t))
+        }
+        "delaunay.insert" => o.num(shape_of(time(mut c, [spots(i[0])]) { p => inserted(p, false) }))
+        "delaunay.insert_layers" => o.num(shape_of(time(mut c, [spots(i[0])]) { p => inserted(p, true) }))
+        "delaunay.remove" => o.num(shape_of(time(mut c, [inserted(spots(i[0]), false)]) { t =>
+            let t = t.clone()
+            for k in 0..1000u64 { let _ = t.remove(k * 7919 % t.len()) }
+            t
+        }))
+        "delaunay.locate" | "delaunay.locate_layers" => {
+            let t = inserted(spots(i[0]), op == "delaunay.locate_layers")
+            o.num(time(mut c, [paired(t, i[0])]) { p =>
+                let (sum, near) = (0u64, 0u64)
+                for at in p.1 {
+                    let place = p.0.locate(at, if op == "delaunay.locate" { .Some(near) } else { .None })
+                    let f = match place { .Face(f) => f, _ => 0 }
+                    if f != 0 { near = p.0.corners(f)[0] }
+                    sum = mix(sum, f)
+                }
+                sum
+            })
+        }
+        "delaunay.keep" => o.num(shape_of(time(mut c, [(inserted(spots(i[0]), false), i[0].xs.clone())]) { p =>
+            let t = p.0.clone()
+            for k in 0..p.1.len() / 2 { let _ = t.keep(p.1[2 * k], p.1[2 * k + 1]) }
+            t
+        }))
+        "delaunay.lines" => o.num(time(mut c, [paired(inserted(spots(i[0]), false), i[0])]) { p =>
+            let sum = 0u64
+            for k in 0..p.1.len() / 2 { for m in p.0.along(p.1[2 * k], p.1[2 * k + 1]) { sum = mix(sum, match m { .Edge(e) => e, .Vertex(v) => v, .Along(e) => e }) } }
+            sum
+        })
+        "delaunay.range" => o.num(time(mut c, [paired(inserted(spots(i[0]), false), i[0])]) { p =>
+            let sum = 0u64
+            for at in p.1 { for v in p.0.vertices_in_circle(at, 40.0) { sum += v * v } }
+            sum
+        })
+        "delaunay.natural" => {
+            let t = inserted(spots(i[0]), false)
+            let values: Vec<f64> = [(v * 7919 % 101).to_f64() for v in 0..t.len()]
+            o.float(time(mut c, [(paired(t, i[0]), values)]) { p =>
+                let (s, sum) = (delaunay.Sampler.new(), 0.0f64)
+                for at in p.0.1 { sum += s.natural(p.0.0, p.1, at) ?? 0.0 }
+                sum
+            })
+        }
+        "delaunay.refine" => o.num(shape_of(time(mut c, [spots(i[0])]) { p =>
+            let t = delaunay.Triangulation.new()
+            let _ = try t.keep_path(p, true)
+            let _ = t.refine(delaunay.Refinement { ratio: delaunay.Refinement.ratio_of(30.0), most_area: 40.0, skip_outside: true, most_added: .Some(100000) })
+            t
+        }))
+        _ => { return false }
+    }
+    true
+}

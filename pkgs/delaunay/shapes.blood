@@ -1,0 +1,140 @@
+namespace delaunay
+
+/// The vertices in a circle, its border included, in no particular order.
+pub fn Triangulation.vertices_in_circle(t: Triangulation, center: [f64; 2], radius: f64) -> Vec<u64> requires radius >= 0.0 && center[0] >= -MOST && center[0] <= MOST && center[1] >= -MOST && center[1] <= MOST { vertices_in(t, Shape.circle(center, radius)) }
+/// The edges that touch a circle or lie in it, each once, as undirected numbers (`e / 2`) and in no particular order.
+pub fn Triangulation.edges_in_circle(t: Triangulation, center: [f64; 2], radius: f64) -> Vec<u64> requires radius >= 0.0 && center[0] >= -MOST && center[0] <= MOST && center[1] >= -MOST && center[1] <= MOST { edges_in(t, Shape.circle(center, radius)) }
+/// The vertices in a rectangle with sides along the axes, its border included, in no particular order.
+pub fn Triangulation.vertices_in_box(t: Triangulation, low: [f64; 2], high: [f64; 2]) -> Vec<u64> { vertices_in(t, Shape.rectangle(low, high)) }
+/// The edges that touch a rectangle or lie in it, each once, as undirected numbers (`e / 2`) and in no particular order.
+pub fn Triangulation.edges_in_box(t: Triangulation, low: [f64; 2], high: [f64; 2]) -> Vec<u64> { edges_in(t, Shape.rectangle(low, high)) }
+
+// 円か長方形。どちらも凸なので、中の辺は三角形を伝ってすべてたどれる。
+priv struct Shape { round: bool, low: [f64; 2], high: [f64; 2], center: [f64; 2], radius2: f64 }
+priv fn Shape.circle(center: [f64; 2], radius: f64) -> Shape { Shape { round: true, low: center, high: center, center, radius2: radius * radius } }
+priv fn Shape.rectangle(low: [f64; 2], high: [f64; 2]) -> Shape {
+    // 頂点は MOST より遠くにはないので、果てのない長方形も同じ答えになる。
+    let (low, high) = (low, high)
+    for k in 0..2 {
+        if low[k] < -MOST { low[k] = -MOST }
+        if high[k] > MOST { high[k] = MOST }
+    }
+    Shape { round: false, low, high, center: [(low[0] + high[0]) * 0.5, (low[1] + high[1]) * 0.5], radius2: 0.0 }
+}
+
+@inline(always)
+priv fn Shape.has(s: Shape, p: [f64; 2]) -> bool {
+    if s.round { distance2(s.center, p) <= s.radius2 } else { p[0] >= s.low[0] && p[1] >= s.low[1] && p[0] <= s.high[0] && p[1] <= s.high[1] }
+}
+priv fn Shape.touches(s: Shape, a: [f64; 2], b: [f64; 2]) -> bool {
+    // 端が中にあれば、丸めに左右されずに触れているとする。
+    if s.has(a) || s.has(b) { return true }
+    if s.round { return to_segment(a, b, s.center) <= s.radius2 }
+    if same(s.low, s.high) { return side(a, b, s.low) == 0.0 && is_on(shadow(a, b, s.low)) }
+    let corners = [s.low, [s.low[0], s.high[1]], s.high, [s.high[0], s.low[1]]]
+    for k in 0..4 { if meets(corners[k], corners[(k + 1) & 3], a, b) { return true } }
+    false
+}
+priv fn meets(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let turn = (b[1] - a[1]) * (d[0] - c[0]) - (b[0] - a[0]) * (d[1] - c[1])
+    if turn == 0.0 {
+        if side(c, d, a) != 0.0 { return false }
+        return is_on(shadow(c, d, a)) || is_on(shadow(c, d, b))
+    }
+    let s = ((d[0] - c[0]) * (c[1] - a[1]) - (d[1] - c[1]) * (c[0] - a[0])) / turn
+    let u = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / turn
+    s >= 0.0 && s <= 1.0 && u >= 0.0 && u <= 1.0
+}
+// 点までの、形の縁からの遠さ。中では 0 以下。
+priv fn Shape.gap(s: Shape, p: [f64; 2]) -> f64 {
+    if s.round { return distance2(s.center, p) - s.radius2 }
+    if same(s.low, s.high) { return distance2(p, s.low) }
+    if s.has(p) { return 0.0 }
+    let corners = [s.low, [s.low[0], s.high[1]], s.high, [s.high[0], s.low[1]]]
+    let best = std.f64.INFINITY
+    for k in 0..4 { best = std.f64.min(best, to_segment(corners[k], corners[(k + 1) & 3], p)) }
+    best
+}
+// 丸めの出方が向きで変わらないよう、いつも同じ向きで調べる。
+priv fn touching(t: Triangulation, s: Shape, edge: u64) -> bool { s.touches(t.spots[t.from(edge & ~1u64)], t.spots[t.from(edge | 1)]) }
+
+// 形の中心がある三角形か、中心が外なら、形に触れる凸包の辺の内側の三角形。
+priv fn first_face(t: Triangulation, s: Shape) -> u64 {
+    match t.locate(s.center) {
+        .Vertex(v) => {
+            let e = t.outs[v].to_u64()
+            if t.face(e) == OUTER { t.face(e ^ 1) } else { t.face(e) }
+        },
+        .Edge(e) => if t.face(e) == OUTER { t.face(e ^ 1) } else { t.face(e) },
+        .Face(f) => f,
+        .Outside(e) => {
+            let (a, b) = (s.gap(t.spots[t.from(e)]), s.gap(t.spots[t.to(e)]))
+            let (forward, best) = (a > b, std.f64.min(a, b))
+            // 近づく向きに凸包をたどる。離れ始めた辺も、途中で触れていることがある。
+            let (edge, nearer) = (e, true)
+            loop {
+                if touching(t, s, edge) { return t.face(edge ^ 1) }
+                if !nearer { return OUTER }
+                edge = if forward { t.next(edge) } else { t.prev(edge) }
+                let d = s.gap(t.spots[if forward { t.to(edge) } else { t.from(edge) }])
+                nearer = d <= best && edge != e
+                best = d
+            }
+        },
+        .Nowhere => OUTER,
+    }
+}
+
+priv fn edges_in(t: Triangulation, s: Shape) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if !s.has(s.center) { return out }
+    if t.is_flat() {
+        for k in 0..t.edge_count() { if touching(t, s, 2 * k) { out.push(k) } }
+        return out
+    }
+    let first = first_face(t, s)
+    if first == OUTER { return out }
+    let (seen, ways): (Seen, Vec<u64>) = (Seen.new(), [])
+    for e in t.sides(first) { if touching(t, s, e) { seen.add(e / 2); out.push(e / 2); ways.push(e ^ 1) } }
+    while (try ways.pop()) is .Ok(e) {
+        if t.face(e) == OUTER { continue }
+        for side in [t.next(e), t.prev(e)] {
+            if seen.has(side / 2) || !touching(t, s, side) { continue }
+            seen.add(side / 2)
+            out.push(side / 2)
+            ways.push(side ^ 1)
+        }
+    }
+    out
+}
+priv fn vertices_in(t: Triangulation, s: Shape) -> Vec<u64> {
+    if t.edge_count() == 0 { return if t.len() == 1 && s.has(t.spots[0]) && s.has(s.center) { [0] } else { [] } }
+    let out: Vec<u64> = []
+    // 頂点が中にあればそこから出る辺もすべて中にあるので、決まった 1 本を見たときに数える。
+    for k in edges_in(t, s) {
+        for v in [t.from(2 * k), t.from(2 * k + 1)] { if t.outs[v].to_u64() / 2 == k && s.has(t.spots[v]) { out.push(v) } }
+    }
+    out
+}
+
+// 番号の集まり。空きは NONE。
+priv struct Seen { slots: Vec<u32>, count: u64 }
+priv fn Seen.new() -> Seen { Seen { slots: Vec.filled(64, NONE), count: 0 } }
+@inline(always)
+priv fn Seen.slot(s: Seen, x: u64) -> u64 {
+    let last = s.slots.len() - 1
+    let k = x.wrapping_mul(0x9E3779B97F4A7C15) >> 32 & last
+    while s.slots[k] != NONE && s.slots[k].to_u64() != x { k = k + 1 & last }
+    k
+}
+priv fn Seen.has(s: Seen, x: u64) -> bool { s.slots[s.slot(x)] != NONE }
+priv fn Seen.add(mut s: Seen, x: u64) {
+    if 2 * s.count >= s.slots.len() {
+        let old = s.slots.clone()
+        s.slots = Vec.filled(4 * old.len(), NONE)
+        for y in old { if y != NONE { let k = s.slot(y.to_u64()); s.slots[k] = y } }
+    }
+    let k = s.slot(x)
+    s.slots[k] = x.to_u32()
+    s.count += 1
+}

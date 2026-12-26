@@ -1,0 +1,538 @@
+/// Delaunay triangulations of points in the plane, with edges that must be kept, Voronoi cells and interpolation.
+///
+/// Vertices, edges and faces are numbers. An edge has two directions, `e` and `e ^ 1`, and `e / 2` names both.
+/// Face 0 is everything outside the hull; the others are triangles.
+namespace delaunay
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    /// A coordinate is not a number.
+    NotANumber,
+    /// A coordinate is not zero but closer to zero than `LEAST`.
+    TooSmall,
+    /// A coordinate is farther from zero than `MOST`.
+    TooLarge,
+}
+
+/// The smallest size of a coordinate that is not zero: 2^-142. Below it the exact tests would lose digits.
+pub const LEAST: f64 = 1.793662034335766e-43
+/// The largest size of a coordinate: 2^201.
+pub const MOST: f64 = 3.2138760885179806e60
+
+/// Where a point lies in a triangulation.
+@derive(Copy, Eq, Show)
+pub enum Place {
+    /// On this vertex.
+    Vertex(u64),
+    /// On this edge, between its ends.
+    Edge(u64),
+    /// Inside this triangle.
+    Face(u64),
+    /// Outside the hull, to the left of this edge of the hull. When all vertices are on one line and the point is on it too, the edge starts at the vertex nearest to the point.
+    Outside(u64),
+    /// There is no edge yet, and no vertex at the point.
+    Nowhere,
+}
+
+/// Points and the triangles between them.
+///
+/// Numbers of vertices stay as they are until a vertex is removed: then the last vertex takes its number.
+/// Numbers of edges and faces change with every insertion and removal.
+pub struct Triangulation {
+    priv spots: Vec<[f64; 2]>,
+    // 頂点から出る辺のどれか。
+    priv outs: Vec<u32>,
+    priv halves: Vec<Half>,
+    // 向きのない辺ごとの、動かしてはいけないかどうか。
+    priv fixed: Vec<bool>,
+    // 面の周りの辺のどれか。
+    priv faces: Vec<u32>,
+    priv constraints: u64,
+    // 凸包の辺を丸めた場所で分けたことがあるかどうか。凸包がわずかにへこむことがある。
+    priv dented: bool,
+    // 最後に触れた頂点。次に探し始める場所にする。
+    priv near: u64,
+    priv layered: bool,
+    // 16 個おきの頂点、256 個おきの頂点と、だんだん粗くした三角形分割。
+    priv layers: Vec<Triangulation>,
+    // これから調べる辺。確保し直さないように持っておく。
+    priv work: Vec<u64>,
+}
+
+/// An empty triangulation. With `layered`, coarser copies of the points are kept too: a point far from the last one is then found in about log n steps and not √n, but insertion takes more time.
+pub fn Triangulation.new(layered: bool = false) -> Triangulation {
+    Triangulation { spots: [], outs: [], halves: [], fixed: [], faces: [NONE], constraints: 0, dented: false, near: 0, layered, layers: [], work: [] }
+}
+
+/// Sets aside room for so many vertices.
+pub fn Triangulation.reserve(mut t: Triangulation, vertices: u64) {
+    t.spots.reserve(vertices)
+    t.outs.reserve(vertices)
+    t.halves.reserve(6 * vertices)
+    t.fixed.reserve(3 * vertices)
+    t.faces.reserve(2 * vertices)
+}
+/// Removes everything.
+pub fn Triangulation.clear(mut t: Triangulation) { t = Triangulation.new(t.layered) }
+
+/// The number of vertices.
+pub fn Triangulation.len(t: Triangulation) -> u64 { t.spots.len() }
+pub fn Triangulation.is_empty(t: Triangulation) -> bool { t.spots.is_empty() }
+/// The number of edges. Each has two directions: directed edges are numbered from 0 to twice as many.
+pub fn Triangulation.edge_count(t: Triangulation) -> u64 { t.fixed.len() }
+/// The number of triangles. They are numbered from 1.
+pub fn Triangulation.triangle_count(t: Triangulation) -> u64 { t.faces.len() - 1 }
+/// Whether there is no triangle: there are fewer than three vertices, or all are on one line.
+@inline(always)
+pub fn Triangulation.is_flat(t: Triangulation) -> bool { t.faces.len() == 1 }
+
+@inline(always)
+pub fn Triangulation.position(t: Triangulation, vertex: u64) -> [f64; 2] { t.spots[vertex] }
+pub fn Triangulation.positions(t: Triangulation) -> [[f64; 2]] from { t } { t.spots.view_of() }
+/// The vertex at which the edge starts.
+@inline(always)
+pub fn Triangulation.from(t: Triangulation, edge: u64) -> u64 { t.halves[edge].from.to_u64() }
+@inline(always)
+pub fn Triangulation.to(t: Triangulation, edge: u64) -> u64 { t.halves[edge ^ 1].from.to_u64() }
+/// The next edge around the face to the left.
+@inline(always)
+pub fn Triangulation.next(t: Triangulation, edge: u64) -> u64 { t.halves[edge].next.to_u64() }
+@inline(always)
+pub fn Triangulation.prev(t: Triangulation, edge: u64) -> u64 { t.halves[edge].prev.to_u64() }
+/// The face to the left of the edge.
+@inline(always)
+pub fn Triangulation.face(t: Triangulation, edge: u64) -> u64 { t.halves[edge].face.to_u64() }
+/// The next edge that starts at the same vertex, counterclockwise.
+@inline(always)
+pub fn Triangulation.ccw(t: Triangulation, edge: u64) -> u64 { t.prev(edge) ^ 1 }
+/// The next edge that starts at the same vertex, clockwise.
+@inline(always)
+pub fn Triangulation.cw(t: Triangulation, edge: u64) -> u64 { t.next(edge ^ 1) }
+/// Whether one side of the edge is outside the hull.
+@inline(always)
+pub fn Triangulation.is_on_hull(t: Triangulation, edge: u64) -> bool { t.face(edge) == OUTER || t.face(edge ^ 1) == OUTER }
+
+/// The three edges of a triangle, counterclockwise.
+@inline(always)
+pub fn Triangulation.sides(t: Triangulation, triangle: u64) -> [u64; 3] requires triangle != 0 {
+    let e = t.faces[triangle].to_u64()
+    [t.prev(e), e, t.next(e)]
+}
+/// The three vertices of a triangle, counterclockwise.
+@inline(always)
+pub fn Triangulation.corners(t: Triangulation, triangle: u64) -> [u64; 3] requires triangle != 0 {
+    let s = t.sides(triangle)
+    [t.from(s[0]), t.from(s[1]), t.from(s[2])]
+}
+/// The vertices of every triangle.
+pub fn Triangulation.triangles(t: Triangulation) -> Vec<[u64; 3]> { [t.corners(f) for f in 1..t.faces.len()] }
+
+/// The edges that start at a vertex, counterclockwise.
+pub fn Triangulation.around(t: Triangulation, vertex: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if t.outs[vertex] == NONE { return out }
+    let first = t.outs[vertex].to_u64()
+    let e = first
+    loop {
+        out.push(e)
+        e = t.ccw(e)
+        if e == first { return out }
+    }
+}
+/// The edges of the hull, clockwise. The outside is to the left of each.
+pub fn Triangulation.hull(t: Triangulation) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if t.faces[OUTER] == NONE { return out }
+    let first = t.faces[OUTER].to_u64()
+    let e = first
+    loop {
+        out.push(e)
+        e = t.next(e)
+        if e == first { return out }
+    }
+}
+/// The edge from one vertex to another, if there is one.
+pub fn Triangulation.edge_between(t: Triangulation, from: u64, to: u64) -> Option<u64> {
+    if t.outs[from] == NONE { return .None }
+    let first = t.outs[from].to_u64()
+    let e = first
+    loop {
+        if t.to(e) == to { return .Some(e) }
+        e = t.ccw(e)
+        if e == first { return .None }
+    }
+}
+
+priv fn checked(at: [f64; 2]) fails { Error } {
+    for x in at {
+        if x.is_nan() { fail .NotANumber }
+        if x.abs() < LEAST && x != 0.0 { fail .TooSmall }
+        if x.abs() > MOST { fail .TooLarge }
+    }
+}
+
+/// Adds a vertex and returns its number. If there is one at the point already, returns that one. The search starts at `near`, or else at the last vertex that was added.
+pub fn Triangulation.insert(mut t: Triangulation, at: [f64; 2], near: Option<u64> = .None) -> u64 fails { Error } {
+    checked(at)?
+    let spot = find(t, at, start_of(t, at, near))
+    if spot is .On(.Vertex(old)) { t.near = old; return old }
+    let v = add_vertex(mut t, at)
+    if v > 0 { connect(mut t, v, spot) }
+    note(mut t, v)
+    v
+}
+
+// 探した場所。一直線のときの、線の端の外だけは Place と分ける。
+@derive(Copy)
+priv enum Spot { On(Place), Beyond(u64) }
+
+// まだ辺のない頂点を、見つけた場所に繋ぐ。
+priv fn connect(mut t: Triangulation, v: u64, spot: Spot) {
+    match spot {
+        .Beyond(end) => lengthen(mut t, end, v),
+        .On(.Vertex(_)) => {},
+        .On(.Nowhere) => join_two(mut t, 0, v),
+        .On(.Outside(e)) => t.insert_outside(e, v),
+        .On(.Face(f)) => {
+            split_face(mut t, f, v)
+            settle(mut t, v)
+        },
+        .On(.Edge(e)) => {
+            let kept = is_fixed(t, e / 2)
+            let parts = if t.is_flat() { split_line(mut t, e, v) } else { split(mut t, e, v) }
+            if kept { keep_parts(mut t, parts) }
+            if !t.is_flat() { settle(mut t, v) }
+        },
+    }
+}
+priv fn split(mut t: Triangulation, edge: u64, v: u64) -> [u64; 2] {
+    if t.face(edge) == OUTER {
+        let parts = split_half(mut t, edge ^ 1, v)
+        return [parts[1] ^ 1, parts[0] ^ 1]
+    }
+    if t.face(edge ^ 1) == OUTER { split_half(mut t, edge, v) } else { split_full(mut t, edge, v) }
+}
+
+@inline(always)
+priv fn is_fixed(t: Triangulation, edge: u64) -> bool { t.constraints != 0 && t.fixed[edge] }
+priv fn keep_parts(mut t: Triangulation, parts: [u64; 2]) {
+    t.constraints += 1
+    for e in parts { t.fixed[e / 2] = true }
+}
+
+// 正なら p は a から b への線の左、負なら右。
+@inline(always)
+priv fn side(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 { robust.orient2d(a, b, p) }
+@inline(always)
+priv fn side_of(t: Triangulation, edge: u64, p: [f64; 2]) -> f64 { side(t.spots[t.from(edge)], t.spots[t.to(edge)], p) }
+
+priv fn Triangulation.insert_outside(mut t: Triangulation, edge: u64, v: u64) {
+    let at = t.spots[v]
+    attach(mut t, edge, v)
+    let (left, right) = (t.ccw(edge), t.next(edge) ^ 1)
+    t.work.truncate(0)
+    t.work.push(edge)
+    legalize(mut t, false)
+    loop {
+        left = t.prev(left)
+        if side_of(t, left, at) <= 0.0 { break }
+        let outer = close(mut t, left)
+        t.work.push(left)
+        legalize(mut t, false)
+        left = outer
+    }
+    loop {
+        let after = t.next(right)
+        if side_of(t, after, at) <= 0.0 { break }
+        let outer = close(mut t, right)
+        t.work.push(after)
+        legalize(mut t, false)
+        right = outer
+    }
+    if t.dented { settle_spokes(mut t, v) }
+}
+
+// 丸めた頂点は、分けた辺からわずかに外れる。隣の頂点がすぐ近くにあると、その頂点から出る辺も円の条件に合わないことがある。
+priv fn settle_spokes(mut t: Triangulation, v: u64) {
+    t.work.truncate(0)
+    for e in t.around(v) {
+        t.work.push(e)
+        if t.face(e) == OUTER { t.dented = true }
+    }
+    legalize(mut t, true)
+}
+
+// 新しい頂点を囲む辺を調べ、円の条件に合わないものを直す。
+priv fn settle(mut t: Triangulation, v: u64) {
+    t.work.truncate(0)
+    let first = t.outs[v].to_u64()
+    let e = first
+    // 後に積んだものから調べるので、逆の順に積む。
+    loop {
+        e = t.cw(e)
+        if t.face(e) != OUTER { t.work.push(t.next(e)) }
+        if e == first { break }
+    }
+    legalize(mut t, false)
+}
+
+// 積まれた辺を調べ、両側の三角形が円の条件に合わなければ対角線を入れ替える。
+priv fn legalize(mut t: Triangulation, full: bool) {
+    while (try t.work.pop()) is .Ok(e) {
+        if is_fixed(t, e / 2) { continue }
+        let (one, two) = (t.halves[e], t.halves[e ^ 1])
+        if one.face == 0 || two.face == 0 { continue }
+        let (v2, v3) = (t.spots[t.from(two.prev.to_u64())], t.spots[t.from(one.prev.to_u64())])
+        if !in_circle(v2, t.spots[two.from.to_u64()], t.spots[one.from.to_u64()], v3) { continue }
+        t.work.push(two.next.to_u64())
+        t.work.push(two.prev.to_u64())
+        if full {
+            t.work.push(one.next.to_u64())
+            t.work.push(one.prev.to_u64())
+        }
+        flip(mut t, e / 2)
+    }
+}
+
+// a, b, c は反時計回り。
+@inline(always)
+priv fn in_circle(a: [f64; 2], b: [f64; 2], c: [f64; 2], p: [f64; 2]) -> bool { robust.in_circle(a, b, c, p) > 0.0 }
+
+@inline(always)
+priv fn same(a: [f64; 2], b: [f64; 2]) -> bool { a[0] == b[0] && a[1] == b[1] }
+@inline(always)
+priv fn distance2(a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (x, y) = (a[0] - b[0], a[1] - b[1])
+    x * x + y * y
+}
+
+/// Finds where a point lies. The search walks from `near`, or else from the last vertex that was added, so a vertex close to the point makes it fast. The coordinates must be between `-MOST` and `MOST`.
+pub fn Triangulation.locate(t: Triangulation, at: [f64; 2], near: Option<u64> = .None) -> Place requires at[0] >= -MOST && at[0] <= MOST && at[1] >= -MOST && at[1] <= MOST {
+    match find(t, at, start_of(t, at, near)) {
+        .On(place) => place,
+        .Beyond(end) => .Outside(t.outs[end].to_u64()),
+    }
+}
+/// The vertex at a point.
+pub fn Triangulation.vertex_at(t: Triangulation, at: [f64; 2], near: Option<u64> = .None) -> Option<u64> {
+    if t.locate(at, near) is .Vertex(v) { .Some(v) } else { .None }
+}
+
+/// The vertex nearest to a point. The search starts as in `locate`. It is not the nearest when edges are kept that no Delaunay triangulation has.
+pub fn Triangulation.nearest(t: Triangulation, at: [f64; 2], near: Option<u64> = .None) -> Option<u64> {
+    if t.spots.is_empty() { return .None }
+    .Some(walk(t, start_of(t, at, near), at))
+}
+
+// 近い隣へ移り続ける。
+priv fn walk(t: Triangulation, start: u64, at: [f64; 2]) -> u64 {
+    let v = if start < t.spots.len() { start } else { 0 }
+    let best = distance2(at, t.spots[v])
+    if t.outs[v] == NONE { return v }
+    let first = t.outs[v].to_u64()
+    let e = first
+    loop {
+        let to = t.to(e)
+        let d = distance2(at, t.spots[to])
+        if d < best {
+            best = d
+            v = to
+            first = t.outs[v].to_u64()
+            e = first
+            continue
+        }
+        e = t.ccw(e)
+        if e == first { return v }
+    }
+}
+
+priv fn find(t: Triangulation, at: [f64; 2], start: u64) -> Spot {
+    if t.halves.is_empty() {
+        return if !t.spots.is_empty() && same(t.spots[0], at) { .On(.Vertex(0)) } else { .On(.Nowhere) }
+    }
+    if t.is_flat() { t.find_flat(at) } else { seek(t, at, walk(t, start, at)) }
+}
+priv fn start_of(t: Triangulation, at: [f64; 2], near: Option<u64>) -> u64 { if near is .Some(v) { v } else { hint(t, at) } }
+
+// 一番近い頂点 v から始める。
+priv fn seek(t: Triangulation, at: [f64; 2], v: u64) -> Spot {
+    // 一番近い頂点の周りから始め、その点を挟む 2 辺を探す。三角形の中になければ、向かいの辺の先へ移る。
+    // 動かせない辺があると、一番近い頂点の隣にあるとは限らない。
+    let e = t.outs[v].to_u64()
+    let turn = side_of(t, e, at)
+    let ccw = turn >= 0.0
+    let left = t.halves.len()
+    loop {
+        if left == 0 { return .On(find_slowly(t, at)) }
+        left -= 1
+        let (from, to) = (t.from(e), t.to(e))
+        if same(t.spots[from], at) { return .On(.Vertex(from)) }
+        if same(t.spots[to], at) { return .On(.Vertex(to)) }
+        if turn == 0.0 {
+            if t.face(e) == OUTER { e = e ^ 1 }
+            e = t.prev(e)
+            turn = side_of(t, e, at)
+            ccw = turn >= 0.0
+            continue
+        }
+        let inner = if ccw { e } else { e ^ 1 }
+        let face = t.face(inner)
+        if face == OUTER { return .On(.Outside(inner)) }
+        let turned = if ccw { t.ccw(e) } else { t.cw(e) }
+        let other = side_of(t, turned, at)
+        if other == 0.0 || (other > 0.0) == ccw {
+            e = turned
+            turn = other
+            continue
+        }
+        let far = if ccw { t.next(inner) } else { t.prev(inner) }
+        let across = side_of(t, far, at)
+        if across == 0.0 { return .On(.Edge(far)) }
+        if across > 0.0 { return .On(.Face(face)) }
+        e = far ^ 1
+        turn = -across
+        if t.face(e) != OUTER {
+            e = t.prev(e)
+            turn = side_of(t, e, at)
+        }
+        ccw = turn >= 0.0
+    }
+}
+
+// 動かせない辺があり、点がほぼ一直線に並んでいると、たどっても同じ所を回ることがある。そのときは全部を調べる。
+priv fn find_slowly(t: Triangulation, at: [f64; 2]) -> Place {
+    let outside: Option<u64> = .None
+    for e in 0..t.halves.len() {
+        if same(t.spots[t.from(e)], at) { return .Vertex(t.from(e)) }
+        let turn = side_of(t, e, at)
+        if t.face(e) == OUTER {
+            if turn > 0.0 { outside = .Some(e) }
+        } else if turn >= 0.0 && side_of(t, t.next(e), at) > 0.0 && side_of(t, t.prev(e), at) > 0.0 {
+            return if turn == 0.0 { .Edge(e) } else { .Face(t.face(e)) }
+        }
+    }
+    sure(outside.is_some())
+    .Outside(outside.unwrap_or(0))
+}
+
+// 成り立つはずのことが成り立たなければ、壊れた答えを返さずに止まる。
+priv fn sure(ok: bool) requires ok {}
+
+priv fn before(a: [f64; 2], b: [f64; 2]) -> bool { a[0] < b[0] || (a[0] == b[0] && a[1] < b[1]) }
+
+priv fn Triangulation.find_flat(t: Triangulation, at: [f64; 2]) -> Spot {
+    let turn = side_of(t, 0, at)
+    if turn > 0.0 { return .On(.Outside(0)) }
+    if turn < 0.0 { return .On(.Outside(1)) }
+    // 両隣の頂点。まだ繋がっていない頂点は飛ばす。
+    let (low, high): (Option<u64>, Option<u64>) = (.None, .None)
+    for v in 0..t.spots.len() {
+        if t.outs[v] == NONE { continue }
+        let p = t.spots[v]
+        if same(p, at) { return .On(.Vertex(v)) }
+        if before(p, at) {
+            if low is .Some(w) && before(p, t.spots[w]) { continue }
+            low = .Some(v)
+        } else {
+            if high is .Some(w) && before(t.spots[w], p) { continue }
+            high = .Some(v)
+        }
+    }
+    match (low, high) {
+        (.Some(a), .Some(b)) => {
+            let e = t.edge_between(b, a)
+            sure(e.is_some())
+            .On(.Edge(e.unwrap_or(0)))
+        },
+        (.Some(a), .None) => .Beyond(a),
+        (.None, .Some(b)) => .Beyond(b),
+        (.None, .None) => .On(.Nowhere),
+    }
+}
+
+/// Removes a vertex and returns where it was. The last vertex takes its number: a `Vec` that goes with the vertices must be changed with `swap_remove`. Edges that were kept and end here are removed too.
+pub fn Triangulation.remove(mut t: Triangulation, vertex: u64) -> [f64; 2] requires vertex < t.len() {
+    let at = t.spots[vertex]
+    if t.constraints != 0 {
+        for e in t.around(vertex) { if t.fixed[e / 2] { t.release(e) } }
+    }
+    let moved = vertex + 1 != t.spots.len()
+    if t.is_flat() { remove_flat(mut t, vertex) } else { t.remove_inner(vertex) }
+    t.near = vertex.saturating_sub(1)
+    if t.layered { layer_remove(mut t, vertex, moved) }
+    at
+}
+
+priv fn Triangulation.remove_inner(mut t: Triangulation, v: u64) {
+    let ring: Vec<u64> = []
+    let first = t.outs[v].to_u64()
+    let e = first
+    let edge: Option<u64> = .None
+    loop {
+        e = t.cw(e)
+        if t.face(e) == OUTER { edge = .Some(e); break }
+        ring.push(t.next(e))
+        if e == first { break }
+    }
+    let work: Vec<u64> = []
+    if edge is .Some(out) {
+        let waste = t.cut_corner(out)
+        clean(mut t, move waste)
+    } else {
+        let new = t.fixed.len()
+        let waste = fill_hole(mut t, mut ring, v, mut work)
+        relax(mut t, mut work, new)
+        clean(mut t, move waste)
+    }
+    drop_vertex(mut t, v)
+}
+
+// 凸包の頂点を取り除く。残りが凸になるように、先に辺を入れ替えておく。
+priv fn Triangulation.cut_corner(mut t: Triangulation, out: u64) -> Waste {
+    let (strip, work): (Vec<u64>, Vec<u64>) = ([], [])
+    let after = t.next(out)
+    let e = t.ccw(out)
+    loop {
+        let here = e
+        e = t.ccw(here)
+        strip.push(t.next(here))
+        while strip.len() >= 2 {
+            let (one, two) = (strip[strip.len() - 2], strip[strip.len() - 1])
+            if side_of(t, one, t.spots[t.to(two)]) <= 0.0 { break }
+            let spoke = t.ccw(two)
+            flip(mut t, spoke / 2)
+            strip.truncate(strip.len() - 2)
+            strip.push(spoke)
+            work.push(spoke / 2)
+        }
+        if e == out { break }
+    }
+    strip.push(after)
+    let waste = cut_off(mut t, strip)
+    relax(mut t, mut work, 0)
+    waste
+}
+
+// work の辺を、周りも含めて直す。番号が new より前の辺は動かさない。
+priv fn relax(mut t: Triangulation, mut work: Vec<u64>, new: u64) {
+    while (try work.pop()) is .Ok(k) {
+        if k < new || is_fixed(t, k) { continue }
+        let (one, two) = (t.halves[2 * k], t.halves[2 * k + 1])
+        let (from, to) = (t.spots[one.from.to_u64()], t.spots[two.from.to_u64()])
+        let (left, right) = (t.spots[t.from(one.prev.to_u64())], t.spots[t.from(two.prev.to_u64())])
+        let flips = false
+        if one.face != 0 && two.face != 0 {
+            flips = in_circle(from, to, left, right)
+        } else if two.face != 0 {
+            flips = side(right, from, to) >= 0.0
+        } else {
+            flips = side(left, to, from) >= 0.0
+        }
+        if !flips { continue }
+        for e in [one.next, one.prev, two.next, two.prev] {
+            let near = e.to_u64() / 2
+            if !work.contains(near) { work.push(near) }
+        }
+        flip(mut t, k)
+    }
+}

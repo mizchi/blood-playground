@@ -1,6 +1,6 @@
 # Porting the top crates of crates.io to Blood
 
-[`pkgs/`](pkgs) holds, among others, ports of top crates from crates.io that neither `std` nor the official `pkg/*` packages of Blood 0.0.23 provide. There are 181 so far. Rust is not needed at run time: it is only used to compare against the original crates.
+[`pkgs/`](pkgs) holds, among others, ports of top crates from crates.io that neither `std` nor the official `pkg/*` packages of Blood 0.0.23 provide. There are 182 so far. Rust is not needed at run time: it is only used to compare against the original crates.
 
 - [Ranks and selection](#ranks-and-selection)
 - [Ported crates](#ported-crates)
@@ -30,187 +30,188 @@ The ports do not copy the original APIs. They follow Blood conventions, with def
 
 | Rank | Crate | Module | Speed | What it does |
 | ---: | --- | --- | ---: | --- |
-| 19 | [`itertools`](pkgs/itertools) | `itertools` | 2.07 | Adjacent items, combinations, permutations and handling of duplicates |
-| 33 | [`smallvec`](pkgs/smallvec) | `smallvec` | 0.71 | An array that does not touch the heap while it is small (`SmallVec`), and an array with a fixed capacity (`ArrayVec`) |
-| 34 | [`shlex`](pkgs/shlex) | `shlex` | 1.98 | Splits text into words by the rules of the shell, and quotes words |
-| 35 | [`winnow`](pkgs/winnow) | `winnow` | 1.00 | Parsers for a syntax, built by combining small ones |
-| 39 | [`heck`](pkgs/heck) | `heck` | 3.24 | Changes the case style of names |
-| 97 | [`litemap`](pkgs/litemap) | `litemap` | 0.73 | A map kept as one sorted `Vec` |
-| 101 | [`icu_normalizer`](pkgs/normalization) | `normalization` | 1.87 | NFC, NFD, NFKC and NFKD |
-| 113 | [`strsim`](pkgs/strsim) | `strsim` | 1.95 | How similar two strings are |
-| 123 | [`zerotrie`](pkgs/zerotrie) | `zerotrie` | 1.65 | A map from texts to numbers in a few bytes, read in place |
-| 138 | [`tinyvec`](pkgs/smallvec) | `smallvec` | 0.71 | An array that does not touch the heap while it is small (`SmallVec`), and an array with a fixed capacity (`ArrayVec`) |
-| 160 | [`nom`](pkgs/winnow) | `winnow` | 1.00 | Parsers for a syntax, built by combining small ones |
-| 185 | [`bit-vec`](pkgs/bit_vec) | `bit_vec` | 1.25 | A growing list of bits, with logic on whole lists |
-| 230 | [`arrayvec`](pkgs/smallvec) | `smallvec` | 0.71 | An array that does not touch the heap while it is small (`SmallVec`), and an array with a fixed capacity (`ArrayVec`) |
-| 232 | [`unicode-segmentation`](pkgs/segmentation) | `segmentation` | 1.55 | Word and sentence boundaries |
-| 266 | [`unicode-normalization`](pkgs/normalization) | `normalization` | 1.87 | NFC, NFD, NFKC and NFKD |
+| 19 | [`itertools`](pkgs/itertools) | `itertools` | 2.15 | Adjacent items, combinations, permutations and handling of duplicates |
+| 33 | [`smallvec`](pkgs/smallvec) | `smallvec` | 0.73 | An array that does not touch the heap while it is small (`SmallVec`), and an array with a fixed capacity (`ArrayVec`) |
+| 34 | [`shlex`](pkgs/shlex) | `shlex` | 1.85 | Splits text into words by the rules of the shell, and quotes words |
+| 35 | [`winnow`](pkgs/winnow) | `winnow` | 0.90 | Parsers for a syntax, built by combining small ones |
+| 39 | [`heck`](pkgs/heck) | `heck` | 3.40 | Changes the case style of names |
+| 97 | [`litemap`](pkgs/litemap) | `litemap` | 0.75 | A map kept as one sorted `Vec` |
+| 101 | [`icu_normalizer`](pkgs/normalization) | `normalization` | 1.94 | NFC, NFD, NFKC and NFKD |
+| 113 | [`strsim`](pkgs/strsim) | `strsim` | 2.01 | How similar two strings are |
+| 123 | [`zerotrie`](pkgs/zerotrie) | `zerotrie` | 1.66 | A map from texts to numbers in a few bytes, read in place |
+| 138 | [`tinyvec`](pkgs/smallvec) | `smallvec` | 0.73 | An array that does not touch the heap while it is small (`SmallVec`), and an array with a fixed capacity (`ArrayVec`) |
+| 160 | [`nom`](pkgs/winnow) | `winnow` | 0.90 | Parsers for a syntax, built by combining small ones |
+| 185 | [`bit-vec`](pkgs/bit_vec) | `bit_vec` | 1.30 | A growing list of bits, with logic on whole lists |
+| 230 | [`arrayvec`](pkgs/smallvec) | `smallvec` | 0.73 | An array that does not touch the heap while it is small (`SmallVec`), and an array with a fixed capacity (`ArrayVec`) |
+| 232 | [`unicode-segmentation`](pkgs/segmentation) | `segmentation` | 1.64 | Word and sentence boundaries |
+| 266 | [`unicode-normalization`](pkgs/normalization) | `normalization` | 1.94 | NFC, NFD, NFKC and NFKD |
 | 267 | [`encoding_rs`](pkgs/encoding) | `encoding` | 1.40 | Reads and writes the 39 character encodings of the WHATWG standard |
 | 279 | [`half`](pkgs/half) | `half` | 0.99 | 16-bit floating point numbers (IEEE 754 binary16 and bfloat16) |
-| 307 | [`aes`](pkgs/aes) | `aes` | 0.13 | The AES-128, 192 and 256 block ciphers |
+| 307 | [`aes`](pkgs/aes) | `aes` | 0.12 | The AES-128, 192 and 256 block ciphers |
 | 314 | [`rand_pcg`](pkgs/rng) | `rng` | 1.00 | Random numbers that give the same sequence for the same seed |
-| 317 | [`num-complex`](pkgs/complex) | `complex` | 0.92 | Complex numbers |
-| 318 | [`unicode-xid`](pkgs/ucd) | `ucd` | 2.30 | General category, script, and whether a character can be part of an identifier |
-| 352 | [`unicode-bidi`](pkgs/bidi) | `bidi` | 1.77 | Reorders lines that mix in text written from right to left |
+| 317 | [`num-complex`](pkgs/complex) | `complex` | 0.91 | Complex numbers |
+| 318 | [`unicode-xid`](pkgs/ucd) | `ucd` | 2.26 | General category, script, and whether a character can be part of an identifier |
+| 352 | [`unicode-bidi`](pkgs/bidi) | `bidi` | 1.78 | Reorders lines that mix in text written from right to left |
 | 382 | [`rustc-demangle`](pkgs/demangle) | `demangle` | 1.34 | Turns Rust symbol names back into readable form |
-| 392 | [`unicode-properties`](pkgs/ucd) | `ucd` | 2.30 | General category, script, and whether a character can be part of an identifier |
+| 392 | [`unicode-properties`](pkgs/ucd) | `ucd` | 2.26 | General category, script, and whether a character can be part of an identifier |
 | 414 | [`rand_xorshift`](pkgs/rng) | `rng` | 1.00 | Random numbers that give the same sequence for the same seed |
 | 417 | [`ctr`](pkgs/cipher) | `cipher` | 0.16 | Modes for block ciphers |
 | 429 | [`crc`](pkgs/crc) | `crc` | 4.22 | CRCs from 3 to 64 bits wide |
-| 437 | [`stringprep`](pkgs/stringprep) | `stringprep` | 1.04 | Normalizes names and passwords for authentication and XMPP |
-| 457 | [`bs58`](pkgs/bs58) | `bs58` | 2.50 | Base58, and Base58Check with its checksum |
-| 472 | [`borsh`](pkgs/borsh) | `borsh` | 1.77 | The Borsh of NEAR and Solana |
-| 498 | [`bincode`](pkgs/bincode) | `bincode` | 1.65 | The binary data that Rust programs write with serde |
-| 501 | [`weezl`](pkgs/lzw) | `lzw` | 1.89 | The LZW compression of GIF and TIFF |
-| 531 | [`tinytemplate`](pkgs/tinytemplate) | `tinytemplate` | 1.17 | Small templates with only branches and loops |
-| 544 | [`humantime`](pkgs/humantime) | `humantime` | 1.17 | Reads and writes durations such as `1h 30m` |
+| 437 | [`stringprep`](pkgs/stringprep) | `stringprep` | 0.88 | Normalizes names and passwords for authentication and XMPP |
+| 457 | [`bs58`](pkgs/bs58) | `bs58` | 2.49 | Base58, and Base58Check with its checksum |
+| 472 | [`borsh`](pkgs/borsh) | `borsh` | 1.73 | The Borsh of NEAR and Solana |
+| 498 | [`bincode`](pkgs/bincode) | `bincode` | 1.63 | The binary data that Rust programs write with serde |
+| 501 | [`weezl`](pkgs/lzw) | `lzw` | 1.98 | The LZW compression of GIF and TIFF |
+| 531 | [`tinytemplate`](pkgs/tinytemplate) | `tinytemplate` | 1.16 | Small templates with only branches and loops |
+| 544 | [`humantime`](pkgs/humantime) | `humantime` | 1.20 | Reads and writes durations such as `1h 30m` |
 | 548 | [`cbc`](pkgs/cipher) | `cipher` | 0.16 | Modes for block ciphers |
-| 564 | [`markup5ever`](pkgs/html_parser) | `html_parser` | 2.18 | Parses HTML into a tree by the same rules as browsers, and writes it back out |
-| 569 | [`html5ever`](pkgs/html_parser) | `html_parser` | 2.18 | Parses HTML into a tree by the same rules as browsers, and writes it back out |
-| 588 | [`textwrap`](pkgs/textwrap) | `textwrap` | 1.75 | Wraps paragraphs |
-| 596 | [`zopfli`](pkgs/zopfli) | `zopfli` | 1.01 | Takes its time to make Deflate, zlib or gzip data as small as it can |
-| 615 | [`approx`](pkgs/approx) | `approx` | 1.19 | Whether two floating point numbers are about equal |
-| 648 | [`color_quant`](pkgs/color_quant) | `color_quant` | 1.33 | Reduces the colours of an image to 256 or fewer (NeuQuant) |
-| 661 | [`tiff`](pkgs/tiff) | `tiff` | 1.39 | Reads TIFF and BigTIFF images |
-| 673 | [`email_address`](pkgs/email) | `email` | 3.31 | Validates email addresses and splits them into parts |
-| 697 | [`arraydeque`](pkgs/arraydeque) | `arraydeque` | 0.85 | A queue with a fixed capacity and two ends |
-| 699 | [`float-cmp`](pkgs/approx) | `approx` | 1.19 | Whether two floating point numbers are about equal |
-| 704 | [`jsonschema`](pkgs/json_schema) | `json_schema` | 0.63 | Checks a JSON value against the rules of a JSON Schema (draft 2020-12) and returns where rules are broken |
-| 715 | [`cssparser`](pkgs/css) | `css` | 1.13 | The tokens of CSS, its rules and declarations, and `2n+1` |
-| 717 | [`ttf-parser`](pkgs/ttf) | `ttf` | 0.98 | Reads the metrics, names, character map and glyph outlines of TrueType and OpenType fonts |
-| 718 | [`cobs`](pkgs/cobs) | `cobs` | 2.66 | Turns bytes into bytes without zeros |
-| 724 | [`postcard`](pkgs/bincode) | `bincode` | 1.65 | The binary data that Rust programs write with serde |
-| 730 | [`iri-string`](pkgs/iri) | `iri` | 1.04 | Reads the URIs of RFC 3986 and the IRIs of RFC 3987, resolves relative references and normalizes |
+| 564 | [`markup5ever`](pkgs/html_parser) | `html_parser` | 2.19 | Parses HTML into a tree by the same rules as browsers, and writes it back out |
+| 569 | [`html5ever`](pkgs/html_parser) | `html_parser` | 2.19 | Parses HTML into a tree by the same rules as browsers, and writes it back out |
+| 588 | [`textwrap`](pkgs/textwrap) | `textwrap` | 1.68 | Wraps paragraphs |
+| 596 | [`zopfli`](pkgs/zopfli) | `zopfli` | 1.03 | Takes its time to make Deflate, zlib or gzip data as small as it can |
+| 615 | [`approx`](pkgs/approx) | `approx` | 1.20 | Whether two floating point numbers are about equal |
+| 648 | [`color_quant`](pkgs/color_quant) | `color_quant` | 1.32 | Reduces the colours of an image to 256 or fewer (NeuQuant) |
+| 661 | [`tiff`](pkgs/tiff) | `tiff` | 1.42 | Reads TIFF and BigTIFF images |
+| 673 | [`email_address`](pkgs/email) | `email` | 3.37 | Validates email addresses and splits them into parts |
+| 697 | [`arraydeque`](pkgs/arraydeque) | `arraydeque` | 0.73 | A queue with a fixed capacity and two ends |
+| 699 | [`float-cmp`](pkgs/approx) | `approx` | 1.20 | Whether two floating point numbers are about equal |
+| 704 | [`jsonschema`](pkgs/json_schema) | `json_schema` | 0.61 | Checks a JSON value against the rules of a JSON Schema (draft 2020-12) and returns where rules are broken |
+| 715 | [`cssparser`](pkgs/css) | `css` | 1.02 | The tokens of CSS, its rules and declarations, and `2n+1` |
+| 717 | [`ttf-parser`](pkgs/ttf) | `ttf` | 1.00 | Reads the metrics, names, character map and glyph outlines of TrueType and OpenType fonts |
+| 718 | [`cobs`](pkgs/cobs) | `cobs` | 2.60 | Turns bytes into bytes without zeros |
+| 724 | [`postcard`](pkgs/bincode) | `bincode` | 1.63 | The binary data that Rust programs write with serde |
+| 730 | [`iri-string`](pkgs/iri) | `iri` | 1.01 | Reads the URIs of RFC 3986 and the IRIs of RFC 3987, resolves relative references and normalizes |
 | 733 | [`rand_xoshiro`](pkgs/rng) | `rng` | 1.00 | Random numbers that give the same sequence for the same seed |
 | 735 | [`fax`](pkgs/fax) | `fax` | 2.31 | Reads and writes the black and white images of fax machines (CCITT Group 3 and Group 4) |
-| 751 | [`plist`](pkgs/plist) | `plist` | 1.23 | Reads and writes the settings files of Apple (plist), both as XML and in binary form |
-| 791 | [`selectors`](pkgs/selectors) | `selectors` | 1.00 | Finds nodes in a tree with CSS selectors |
-| 794 | [`bzip2`](pkgs/bzip2) | `bzip2` | 1.19 | Compresses and decompresses bzip2 |
-| 795 | [`termtree`](pkgs/tree) | `tree` | 1.67 | Trees drawn with box characters |
-| 799 | [`json-patch`](pkgs/json_patch) | `json_patch` | 1.53 | Makes and applies JSON patches (RFC 6902, and Merge Patch, RFC 7396) |
-| 804 | [`rand_distr`](pkgs/distr) | `distr` | 0.93 | Normal, gamma, Poisson and other distributions, and weighted choice |
-| 817 | [`jsonptr`](pkgs/json_patch) | `json_patch` | 1.53 | Points at places inside JSON in the form `/a/0/b` (RFC 6901) |
-| 833 | [`annotate-snippets`](pkgs/diagnostic) | `diagnostic` | 0.97 | Error reports that point at places in the source text |
-| 845 | [`multer`](pkgs/multipart) | `multipart` | 1.57 | Reads multipart/form-data, which browsers use to send files |
-| 847 | [`ndarray`](pkgs/ndarray) | `ndarray` | 1.11 | Multi-dimensional arrays |
-| 854 | [`cfb`](pkgs/cfb) | `cfb` | 1.78 | Reads and writes compound files (the container of DOC, XLS, MSG and MSI) |
-| 857 | [`unicode-linebreak`](pkgs/linebreak) | `linebreak` | 1.88 | Where a line may be broken (UAX #14) |
-| 861 | [`salsa20`](pkgs/salsa20) | `salsa20` | 2.63 | Salsa20, XSalsa20 and the secretbox of NaCl |
+| 751 | [`plist`](pkgs/plist) | `plist` | 1.01 | Reads and writes the settings files of Apple (plist), both as XML and in binary form |
+| 791 | [`selectors`](pkgs/selectors) | `selectors` | 1.01 | Finds nodes in a tree with CSS selectors |
+| 794 | [`bzip2`](pkgs/bzip2) | `bzip2` | 1.18 | Compresses and decompresses bzip2 |
+| 795 | [`termtree`](pkgs/tree) | `tree` | 1.66 | Trees drawn with box characters |
+| 799 | [`json-patch`](pkgs/json_patch) | `json_patch` | 1.51 | Makes and applies JSON patches (RFC 6902, and Merge Patch, RFC 7396) |
+| 804 | [`rand_distr`](pkgs/distr) | `distr` | 0.95 | Normal, gamma, Poisson and other distributions, and weighted choice |
+| 817 | [`jsonptr`](pkgs/json_patch) | `json_patch` | 1.51 | Points at places inside JSON in the form `/a/0/b` (RFC 6901) |
+| 833 | [`annotate-snippets`](pkgs/diagnostic) | `diagnostic` | 1.01 | Error reports that point at places in the source text |
+| 845 | [`multer`](pkgs/multipart) | `multipart` | 1.58 | Reads multipart/form-data, which browsers use to send files |
+| 847 | [`ndarray`](pkgs/ndarray) | `ndarray` | 1.16 | Multi-dimensional arrays |
+| 854 | [`cfb`](pkgs/cfb) | `cfb` | 1.77 | Reads and writes compound files (the container of DOC, XLS, MSG and MSI) |
+| 857 | [`unicode-linebreak`](pkgs/linebreak) | `linebreak` | 1.86 | Where a line may be broken (UAX #14) |
+| 861 | [`salsa20`](pkgs/salsa20) | `salsa20` | 2.64 | Salsa20, XSalsa20 and the secretbox of NaCl |
 | 906 | [`unicode-truncate`](pkgs/truncate) | `truncate` | 1.08 | Cuts and pads text by display width |
-| 912 | [`http-range-header`](pkgs/http_range) | `http_range` | 1.07 | Reads the `Range` header and turns it into ranges for the size of the file |
-| 928 | [`ryu-js`](pkgs/js_number) | `js_number` | 1.71 | Writes numbers the way JavaScript does |
-| 929 | [`seahash`](pkgs/seahash) | `seahash` | 0.98 | A fast, non-cryptographic hash |
-| 933 | [`cesu8`](pkgs/cesu8) | `cesu8` | 3.36 | CESU-8, and the modified UTF-8 that Java class files and JNI use |
-| 938 | [`data-url`](pkgs/data_url) | `data_url` | 7.48 | Reads `data:` URLs by the same rules as browsers (WHATWG) |
-| 940 | [`resolv-conf`](pkgs/resolv_conf) | `resolv_conf` | 1.39 | Reads `/etc/resolv.conf`: which name servers to ask, and how |
-| 957 | [`smawk`](pkgs/smawk) | `smawk` | 0.99 | Finds where the minimum of each column of a totally monotone matrix is, in linear time |
-| 967 | [`sketches-ddsketch`](pkgs/ddsketch) | `ddsketch` | 1.00 | Estimates quantiles in little memory |
-| 968 | [`unicode-script`](pkgs/ucd) | `ucd` | 2.30 | General category, script, and whether a character can be part of an identifier |
-| 970 | [`version-compare`](pkgs/version) | `version` | 3.91 | Compares version numbers that have no fixed form |
-| 988 | [`unit-prefix`](pkgs/unit_prefix) | `unit_prefix` | 1.06 | Prefixes such as `k` and `Mi` |
-| 1057 | [`rust-ini`](pkgs/ini) | `ini` | 2.09 | INI files |
-| 1058 | [`Inflector`](pkgs/inflector) | `inflector` | 2.37 | English plurals, singulars and ordinals, and the names of tables, classes and foreign keys |
-| 1061 | [`rangemap`](pkgs/rangemap) | `rangemap` | 1.05 | Maps and sets keyed by ranges |
-| 1065 | [`jsonpath-rust`](pkgs/jsonpath) | `jsonpath` | 6.16 | Picks values, or where they are, out of JSON with JSONPath (RFC 9535) |
-| 1086 | [`dlv-list`](pkgs/linked_list) | `linked_list` | 0.77 | A doubly linked list with handles that stay valid |
-| 1108 | [`ordered-multimap`](pkgs/ordered_multimap) | `ordered_multimap` | 2.20 | A map with many values for a key that keeps the order of insertion |
-| 1148 | [`hdrhistogram`](pkgs/hdr) | `hdr` | 0.98 | A histogram that counts values over a wide range with a fixed number of significant digits |
+| 912 | [`http-range-header`](pkgs/http_range) | `http_range` | 0.98 | Reads the `Range` header and turns it into ranges for the size of the file |
+| 928 | [`ryu-js`](pkgs/js_number) | `js_number` | 1.67 | Writes numbers the way JavaScript does |
+| 929 | [`seahash`](pkgs/seahash) | `seahash` | 1.00 | A fast, non-cryptographic hash |
+| 933 | [`cesu8`](pkgs/cesu8) | `cesu8` | 3.25 | CESU-8, and the modified UTF-8 that Java class files and JNI use |
+| 938 | [`data-url`](pkgs/data_url) | `data_url` | 7.59 | Reads `data:` URLs by the same rules as browsers (WHATWG) |
+| 940 | [`resolv-conf`](pkgs/resolv_conf) | `resolv_conf` | 1.42 | Reads `/etc/resolv.conf`: which name servers to ask, and how |
+| 957 | [`smawk`](pkgs/smawk) | `smawk` | 0.95 | Finds where the minimum of each column of a totally monotone matrix is, in linear time |
+| 967 | [`sketches-ddsketch`](pkgs/ddsketch) | `ddsketch` | 1.01 | Estimates quantiles in little memory |
+| 968 | [`unicode-script`](pkgs/ucd) | `ucd` | 2.26 | General category, script, and whether a character can be part of an identifier |
+| 970 | [`version-compare`](pkgs/version) | `version` | 3.95 | Compares version numbers that have no fixed form |
+| 988 | [`unit-prefix`](pkgs/unit_prefix) | `unit_prefix` | 0.98 | Prefixes such as `k` and `Mi` |
+| 1057 | [`rust-ini`](pkgs/ini) | `ini` | 2.21 | INI files |
+| 1058 | [`Inflector`](pkgs/inflector) | `inflector` | 2.35 | English plurals, singulars and ordinals, and the names of tables, classes and foreign keys |
+| 1061 | [`rangemap`](pkgs/rangemap) | `rangemap` | 1.03 | Maps and sets keyed by ranges |
+| 1065 | [`jsonpath-rust`](pkgs/jsonpath) | `jsonpath` | 6.03 | Picks values, or where they are, out of JSON with JSONPath (RFC 9535) |
+| 1086 | [`dlv-list`](pkgs/linked_list) | `linked_list` | 0.72 | A doubly linked list with handles that stay valid |
+| 1108 | [`ordered-multimap`](pkgs/ordered_multimap) | `ordered_multimap` | 2.16 | A map with many values for a key that keeps the order of insertion |
+| 1148 | [`hdrhistogram`](pkgs/hdr) | `hdr` | 0.99 | A histogram that counts values over a wide range with a fixed number of significant digits |
 | 1154 | [`ron`](pkgs/ron) | `ron` | 2.57 | Reads and writes RON, the notation for Rust data, as a tree of named values |
-| 1194 | [`ulid`](pkgs/ulid) | `ulid` | 1.22 | 128-bit identifiers that sort by time |
+| 1194 | [`ulid`](pkgs/ulid) | `ulid` | 1.19 | 128-bit identifiers that sort by time |
 | 1223 | [`blowfish`](pkgs/blowfish) | `blowfish` | 0.99 | Blowfish |
-| 1237 | [`y4m`](pkgs/y4m) | `y4m` | 1.38 | Uncompressed video (YUV4MPEG2) |
+| 1237 | [`y4m`](pkgs/y4m) | `y4m` | 1.33 | Uncompressed video (YUV4MPEG2) |
 | 1269 | [`deunicode`](pkgs/deunicode) | `deunicode` | 1.46 | Turns any character into ASCII that reads much the same |
-| 1295 | [`bech32`](pkgs/bech32) | `bech32` | 2.15 | Bech32, Bech32m and segwit addresses |
-| 1298 | [`rstar`](pkgs/rtree) | `rtree` | 1.37 | An R*-tree |
-| 1321 | [`json5`](pkgs/json5) | `json5` | 2.28 | JSON for writing by hand |
-| 1339 | [`terminfo`](pkgs/terminfo) | `terminfo` | 2.69 | Reads the table of what a terminal can do (compiled terminfo), and fills in the control strings for moving the cursor, setting colours and so on |
-| 1347 | [`ena`](pkgs/union_find) | `union_find` | 1.14 | A disjoint-set structure with a value for each set |
-| 1381 | [`shellexpand`](pkgs/shellexpand) | `shellexpand` | 1.26 | Expands `~`, `$NAME` and `${NAME:-default}` |
-| 1384 | [`publicsuffix`](pkgs/public_suffix) | `public_suffix` | 1.66 | Where the part of a domain that anyone can register under ends |
-| 1416 | [`cassowary`](pkgs/cassowary) | `cassowary` | 2.64 | Solves linear constraints of different strengths |
-| 1424 | [`handlebars`](pkgs/handlebars) | `handlebars` | 2.51 | Handlebars templates |
-| 1428 | [`caseless`](pkgs/caseless) | `caseless` | 1.22 | Compares while ignoring case, as Unicode defines it |
+| 1295 | [`bech32`](pkgs/bech32) | `bech32` | 2.13 | Bech32, Bech32m and segwit addresses |
+| 1298 | [`rstar`](pkgs/rtree) | `rtree` | 1.35 | An R*-tree |
+| 1321 | [`json5`](pkgs/json5) | `json5` | 2.29 | JSON for writing by hand |
+| 1339 | [`terminfo`](pkgs/terminfo) | `terminfo` | 2.67 | Reads the table of what a terminal can do (compiled terminfo), and fills in the control strings for moving the cursor, setting colours and so on |
+| 1347 | [`ena`](pkgs/union_find) | `union_find` | 1.18 | A disjoint-set structure with a value for each set |
+| 1381 | [`shellexpand`](pkgs/shellexpand) | `shellexpand` | 1.24 | Expands `~`, `$NAME` and `${NAME:-default}` |
+| 1384 | [`publicsuffix`](pkgs/public_suffix) | `public_suffix` | 1.67 | Where the part of a domain that anyone can register under ends |
+| 1416 | [`cassowary`](pkgs/cassowary) | `cassowary` | 2.63 | Solves linear constraints of different strengths |
+| 1424 | [`handlebars`](pkgs/handlebars) | `handlebars` | 2.48 | Handlebars templates |
+| 1428 | [`caseless`](pkgs/caseless) | `caseless` | 1.25 | Compares while ignoring case, as Unicode defines it |
 | 1429 | [`ecb`](pkgs/cipher) | `cipher` | 0.16 | Modes for block ciphers |
 | 1431 | [`des`](pkgs/des) | `des` | 1.32 | DES and 3DES |
-| 1446 | [`deltae`](pkgs/lab) | `lab` | 1.10 | How different two colours look (CIEDE2000, CIE94, CMC and CIE76), and conversion between L\*a\*b\*, LCh and XYZ |
-| 1449 | [`serde_qs`](pkgs/nested_query) | `nested_query` | 1.38 | Converts between nested query strings such as `a[b][]=1` and `std.json.Value` |
-| 1465 | [`serde_json_canonicalizer`](pkgs/json_canonical) | `json_canonical` | 4.36 | The canonical form of RFC 8785 |
-| 1484 | [`ripemd`](pkgs/ripemd) | `ripemd` | 1.32 | RIPEMD-160 |
-| 1534 | [`num-format`](pkgs/num_format) | `num_format` | 1.10 | Digit grouping for 542 locales |
-| 1563 | [`ixdtf`](pkgs/iso8601) | `iso8601` | 0.94 | Reads date-times with the annotations of RFC 9557 (time zone, calendar) |
-| 1598 | [`quoted_printable`](pkgs/quoted_printable) | `quoted_printable` | 1.55 | An encoding for the bodies of emails |
-| 1603 | [`rust-stemmers`](pkgs/stemmer) | `stemmer` | 1.36 | Strips the endings of words so that a search can group them (Snowball) |
-| 1614 | [`imbl`](pkgs/persistent) | `persistent` | 1.48 | Lists, maps and sets that keep their old versions, and share with them what has not changed |
-| 1669 | [`primal-check`](pkgs/primes) | `primes` | 3.55 | Primality tests for 64-bit integers (never wrong), factorization, and detection of perfect powers |
-| 1679 | [`statrs`](pkgs/stats) | `stats` | 1.24 | The density, cumulative probability, quantiles, mean and variance of 22 distributions (normal, gamma, beta, t, F, binomial, Poisson and others), and the gamma, beta and error functions with their inverses |
+| 1446 | [`deltae`](pkgs/lab) | `lab` | 1.12 | How different two colours look (CIEDE2000, CIE94, CMC and CIE76), and conversion between L\*a\*b\*, LCh and XYZ |
+| 1449 | [`serde_qs`](pkgs/nested_query) | `nested_query` | 1.34 | Converts between nested query strings such as `a[b][]=1` and `std.json.Value` |
+| 1465 | [`serde_json_canonicalizer`](pkgs/json_canonical) | `json_canonical` | 4.24 | The canonical form of RFC 8785 |
+| 1484 | [`ripemd`](pkgs/ripemd) | `ripemd` | 1.33 | RIPEMD-160 |
+| 1534 | [`num-format`](pkgs/num_format) | `num_format` | 1.07 | Digit grouping for 542 locales |
+| 1563 | [`ixdtf`](pkgs/iso8601) | `iso8601` | 0.93 | Reads date-times with the annotations of RFC 9557 (time zone, calendar) |
+| 1598 | [`quoted_printable`](pkgs/quoted_printable) | `quoted_printable` | 1.42 | An encoding for the bodies of emails |
+| 1603 | [`rust-stemmers`](pkgs/stemmer) | `stemmer` | 1.35 | Strips the endings of words so that a search can group them (Snowball) |
+| 1614 | [`imbl`](pkgs/persistent) | `persistent` | 1.54 | Lists, maps and sets that keep their old versions, and share with them what has not changed |
+| 1669 | [`primal-check`](pkgs/primes) | `primes` | 3.49 | Primality tests for 64-bit integers (never wrong), factorization, and detection of perfect powers |
+| 1679 | [`statrs`](pkgs/stats) | `stats` | 1.21 | The density, cumulative probability, quantiles, mean and variance of 22 distributions (normal, gamma, beta, t, F, binomial, Poisson and others), and the gamma, beta and error functions with their inverses |
 | 1726 | [`unic-langid`](pkgs/langid) | `langid` | 0.98 | Reads language tags such as `zh-Hant-TW` (BCP 47), writes them in canonical form, matches them, and fills in the missing parts (CLDR 44) |
-| 1736 | [`parity-scale-codec`](pkgs/scale) | `scale` | 1.56 | The SCALE of Polkadot |
-| 1741 | [`bimap`](pkgs/bimap) | `bimap` | 8.28 | A one-to-one table that can be looked up by the value on either side |
-| 1777 | [`ego-tree`](pkgs/ego_tree) | `ego_tree` | 0.83 | A tree whose nodes are named by number, and moved in constant time |
-| 1805 | [`daachorse`](pkgs/aho_corasick) | `aho_corasick` | 0.99 | Finds many words in a text in one pass |
+| 1736 | [`parity-scale-codec`](pkgs/scale) | `scale` | 1.58 | The SCALE of Polkadot |
+| 1741 | [`bimap`](pkgs/bimap) | `bimap` | 8.09 | A one-to-one table that can be looked up by the value on either side |
+| 1777 | [`ego-tree`](pkgs/ego_tree) | `ego_tree` | 0.97 | A tree whose nodes are named by number, and moved in constant time |
+| 1805 | [`daachorse`](pkgs/aho_corasick) | `aho_corasick` | 1.05 | Finds many words in a text in one pass |
 | 1841 | [`aes-gcm-siv`](pkgs/gcm_siv) | `gcm_siv` | 0.13 | Authenticated encryption that holds up better when a nonce is reused (RFC 8452) |
 | 1877 | [`murmur3`](pkgs/murmur3) | `murmur3` | 0.98 | The 32-bit version of MurmurHash3 and its 128-bit version for x64 |
 | 1901 | [`ccm`](pkgs/cipher) | `cipher` | 0.16 | CCM, which also authenticates |
-| 1915 | [`rlp`](pkgs/rlp) | `rlp` | 1.66 | The RLP of Ethereum |
-| 1948 | [`email-encoding`](pkgs/mail_word) | `mail_word` | 1.26 | Puts Japanese and other non-ASCII text into email headers (RFC 2047) |
+| 1915 | [`rlp`](pkgs/rlp) | `rlp` | 1.70 | The RLP of Ethereum |
+| 1948 | [`email-encoding`](pkgs/mail_word) | `mail_word` | 1.22 | Puts Japanese and other non-ASCII text into email headers (RFC 2047) |
 | 1961 | [`cmac`](pkgs/cipher) | `cipher` | 0.16 | Authentication codes made with a block cipher |
-| 1985 | [`hashbag`](pkgs/hashbag) | `hashbag` | 2.15 | A set that counts how often each item is in it |
-| 1993 | [`robust`](pkgs/robust) | `robust` | 1.82 | Decides the orientation of points, and whether a point is inside a circle or sphere, without being misled by rounding errors (Shewchuk's predicates) |
-| 2005 | [`fst`](pkgs/fst) | `fst` | 1.07 | Sorted sets and maps in a few bytes, searched by range, by prefix and for near matches |
-| 2024 | [`crypto_secretbox`](pkgs/salsa20) | `salsa20` | 2.63 | Salsa20, XSalsa20 and the secretbox of NaCl |
+| 1985 | [`hashbag`](pkgs/hashbag) | `hashbag` | 2.12 | A set that counts how often each item is in it |
+| 1993 | [`robust`](pkgs/robust) | `robust` | 1.97 | Decides the orientation of points, and whether a point is inside a circle or sphere, without being misled by rounding errors (Shewchuk's predicates) |
+| 2005 | [`fst`](pkgs/fst) | `fst` | 1.08 | Sorted sets and maps in a few bytes, searched by range, by prefix and for near matches |
+| 2024 | [`crypto_secretbox`](pkgs/salsa20) | `salsa20` | 2.64 | Salsa20, XSalsa20 and the secretbox of NaCl |
 | 2034 | [`bcrypt`](pkgs/blowfish) | `blowfish` | 0.99 | Password hashes |
-| 2116 | [`slug`](pkgs/slug) | `slug` | 0.88 | Makes a name for a URL out of a title |
-| 2128 | [`pretty`](pkgs/pretty) | `pretty` | 0.99 | A pretty printer that chooses where to break lines to fit a width (Wadler's method) |
-| 2156 | [`unsigned-varint`](pkgs/multibase) | `multibase` | 1.83 | Variable-length numbers, 7 bits at a time |
-| 2172 | [`string-interner`](pkgs/interner) | `interner` | 0.94 | Gives equal strings the same small number |
-| 2188 | [`spdx`](pkgs/spdx) | `spdx` | 1.42 | Reads licence expressions and checks whether the licences you accept are enough |
-| 2194 | [`bitpacking`](pkgs/bit_packing) | `bit_packing` | 1.09 | Lists of small or rising numbers in as few bits as they need |
-| 2208 | [`iso8601`](pkgs/iso8601) | `iso8601` | 0.94 | Reads ISO 8601 dates (calendar, week and ordinal), times and durations |
-| 2210 | [`unicode-security`](pkgs/security) | `security` | 1.42 | Finds identifiers that cannot be told apart by eye (UTS #39) |
-| 2211 | [`linkify`](pkgs/linkify) | `linkify` | 1.29 | The ranges of URLs and email addresses in text |
+| 2116 | [`slug`](pkgs/slug) | `slug` | 0.92 | Makes a name for a URL out of a title |
+| 2128 | [`pretty`](pkgs/pretty) | `pretty` | 0.82 | A pretty printer that chooses where to break lines to fit a width (Wadler's method) |
+| 2156 | [`unsigned-varint`](pkgs/multibase) | `multibase` | 1.84 | Variable-length numbers, 7 bits at a time |
+| 2172 | [`string-interner`](pkgs/interner) | `interner` | 0.90 | Gives equal strings the same small number |
+| 2188 | [`spdx`](pkgs/spdx) | `spdx` | 1.46 | Reads licence expressions and checks whether the licences you accept are enough |
+| 2194 | [`bitpacking`](pkgs/bit_packing) | `bit_packing` | 1.10 | Lists of small or rising numbers in as few bits as they need |
+| 2208 | [`iso8601`](pkgs/iso8601) | `iso8601` | 0.93 | Reads ISO 8601 dates (calendar, week and ordinal), times and durations |
+| 2210 | [`unicode-security`](pkgs/security) | `security` | 1.46 | Finds identifiers that cannot be told apart by eye (UTS #39) |
+| 2211 | [`linkify`](pkgs/linkify) | `linkify` | 1.35 | The ranges of URLs and email addresses in text |
 | 2225 | [`maxminddb`](pkgs/maxminddb) | `maxminddb` | 1.11 | Looks up the country or organization of an IP address in `.mmdb` files such as GeoLite2 |
-| 2274 | [`graphql-parser`](pkgs/graphql) | `graphql` | 2.02 | Reads and writes GraphQL queries and schemas |
-| 2279 | [`pretty-hex`](pkgs/pretty_hex) | `pretty_hex` | 1.52 | Shows bytes in hexadecimal with addresses and characters |
-| 2310 | [`priority-queue`](pkgs/priority_queue) | `priority_queue` | 1.09 | A priority queue whose waiting items can be found by key, given another priority or removed |
+| 2245 | [`spade`](pkgs/delaunay) | `delaunay` | 1.16 | Joins points in the plane into triangles, with edges that must stay, Voronoi cells, meshes and values between the points |
+| 2274 | [`graphql-parser`](pkgs/graphql) | `graphql` | 1.98 | Reads and writes GraphQL queries and schemas |
+| 2279 | [`pretty-hex`](pkgs/pretty_hex) | `pretty_hex` | 1.50 | Shows bytes in hexadecimal with addresses and characters |
+| 2310 | [`priority-queue`](pkgs/priority_queue) | `priority_queue` | 1.11 | A priority queue whose waiting items can be found by key, given another priority or removed |
 | 2350 | [`aes-kw`](pkgs/cipher) | `cipher` | 0.16 | Wraps one key with another (RFC 3394 and 5649) |
-| 2353 | [`bson`](pkgs/bson) | `bson` | 1.98 | The documents of MongoDB |
-| 2398 | [`http-auth`](pkgs/http_auth) | `http_auth` | 2.48 | Reads `WWW-Authenticate` and makes the answers for Basic and Digest (MD5, SHA-256, `-sess`, `auth-int`, `userhash`) |
-| 2418 | [`ropey`](pkgs/rope) | `rope` | 1.17 | A string suited to editing long documents |
-| 2420 | [`sfv`](pkgs/structured_fields) | `structured_fields` | 1.54 | The syntax that newer HTTP headers share (RFC 9651) |
-| 2440 | [`roff`](pkgs/roff) | `roff` | 5.28 | Builds man pages |
-| 2464 | [`wildmatch`](pkgs/wildmatch) | `wildmatch` | 1.09 | Matching with only `*` and `?` |
-| 2471 | [`etagere`](pkgs/atlas) | `atlas` | 1.33 | Allocates small rectangles inside a large area, in shelves |
-| 2480 | [`grid`](pkgs/grid) | `grid` | 0.68 | A two-dimensional grid that grows by rows and columns, and turns |
-| 2519 | [`multihash`](pkgs/multibase) | `multibase` | 1.83 | Hashes prefixed with their kind and length |
-| 2562 | [`multibase`](pkgs/multibase) | `multibase` | 1.83 | Encodings whose first character tells the base |
-| 2610 | [`sourcemap`](pkgs/sourcemap) | `sourcemap` | 2.00 | Reads and writes source maps, the tables that lead from places in minified JavaScript or CSS to the original |
-| 2611 | [`nanoid`](pkgs/nanoid) | `nanoid` | 2.08 | Short random identifiers that are safe in URLs |
-| 2653 | [`cityhash-rs`](pkgs/cityhash) | `cityhash` | 1.04 | The 128-bit version of CityHash |
-| 2659 | [`bip39`](pkgs/bip39) | `bip39` | 2.76 | Turns random numbers into a list of English words |
-| 2726 | [`z85`](pkgs/z85) | `z85` | 1.16 | The Base85 of ZeroMQ |
-| 2763 | [`bm25`](pkgs/bm25) | `bm25` | 2.95 | Ranks documents by how well they match the words of a query (Okapi BM25) |
-| 2766 | [`natord`](pkgs/natord) | `natord` | 1.75 | Compares the numbers inside names by value |
-| 2795 | [`unescaper`](pkgs/unescaper) | `unescaper` | 6.32 | Turns `\n`, `\x41`, `\u{1f600}`, `\101` and the like back into the characters they stand for |
-| 2806 | [`base62`](pkgs/multibase) | `multibase` | 1.83 | Writes numbers briefly, with letters and digits only |
-| 2834 | [`mailparse`](pkgs/mail) | `mail` | 1.20 | Reads the headers, MIME tree, bodies, dates and address lists of emails |
-| 2837 | [`cvss`](pkgs/cvss) | `cvss` | 3.17 | Reads the notation of CVSS 2.0, 3.0, 3.1 and 4.0, the severity of vulnerabilities, and computes the score |
+| 2353 | [`bson`](pkgs/bson) | `bson` | 2.03 | The documents of MongoDB |
+| 2398 | [`http-auth`](pkgs/http_auth) | `http_auth` | 2.52 | Reads `WWW-Authenticate` and makes the answers for Basic and Digest (MD5, SHA-256, `-sess`, `auth-int`, `userhash`) |
+| 2418 | [`ropey`](pkgs/rope) | `rope` | 1.15 | A string suited to editing long documents |
+| 2420 | [`sfv`](pkgs/structured_fields) | `structured_fields` | 1.63 | The syntax that newer HTTP headers share (RFC 9651) |
+| 2440 | [`roff`](pkgs/roff) | `roff` | 5.16 | Builds man pages |
+| 2464 | [`wildmatch`](pkgs/wildmatch) | `wildmatch` | 1.06 | Matching with only `*` and `?` |
+| 2471 | [`etagere`](pkgs/atlas) | `atlas` | 1.29 | Allocates small rectangles inside a large area, in shelves |
+| 2480 | [`grid`](pkgs/grid) | `grid` | 0.70 | A two-dimensional grid that grows by rows and columns, and turns |
+| 2519 | [`multihash`](pkgs/multibase) | `multibase` | 1.84 | Hashes prefixed with their kind and length |
+| 2562 | [`multibase`](pkgs/multibase) | `multibase` | 1.84 | Encodings whose first character tells the base |
+| 2610 | [`sourcemap`](pkgs/sourcemap) | `sourcemap` | 1.96 | Reads and writes source maps, the tables that lead from places in minified JavaScript or CSS to the original |
+| 2611 | [`nanoid`](pkgs/nanoid) | `nanoid` | 2.15 | Short random identifiers that are safe in URLs |
+| 2653 | [`cityhash-rs`](pkgs/cityhash) | `cityhash` | 1.01 | The 128-bit version of CityHash |
+| 2659 | [`bip39`](pkgs/bip39) | `bip39` | 2.68 | Turns random numbers into a list of English words |
+| 2726 | [`z85`](pkgs/z85) | `z85` | 1.15 | The Base85 of ZeroMQ |
+| 2763 | [`bm25`](pkgs/bm25) | `bm25` | 2.97 | Ranks documents by how well they match the words of a query (Okapi BM25) |
+| 2766 | [`natord`](pkgs/natord) | `natord` | 1.64 | Compares the numbers inside names by value |
+| 2795 | [`unescaper`](pkgs/unescaper) | `unescaper` | 6.38 | Turns `\n`, `\x41`, `\u{1f600}`, `\101` and the like back into the characters they stand for |
+| 2806 | [`base62`](pkgs/multibase) | `multibase` | 1.84 | Writes numbers briefly, with letters and digits only |
+| 2834 | [`mailparse`](pkgs/mail) | `mail` | 1.15 | Reads the headers, MIME tree, bodies, dates and address lists of emails |
+| 2837 | [`cvss`](pkgs/cvss) | `cvss` | 3.13 | Reads the notation of CVSS 2.0, 3.0, 3.1 and 4.0, the severity of vulnerabilities, and computes the score |
 | 2843 | [`cfb-mode`](pkgs/cipher) | `cipher` | 0.16 | Modes for block ciphers |
-| 2862 | [`json-strip-comments`](pkgs/json_comments) | `json_comments` | 2.48 | Blanks out comments and trailing commas in the JSON of configuration files |
-| 2872 | [`twofish`](pkgs/twofish) | `twofish` | 65.94 | Twofish |
-| 2882 | [`totp-rs`](pkgs/otp) | `otp` | 1.30 | The 6-digit codes of authenticator apps (HOTP and TOTP) |
-| 2889 | [`ogg`](pkgs/ogg) | `ogg` | 3.22 | The Ogg container |
-| 3091 | [`permutation`](pkgs/permutation) | `permutation` | 1.25 | The order that sorts a list, to apply to other lists, undo and combine |
-| 3313 | [`sif-itree`](pkgs/interval_tree) | `interval_tree` | 0.74 | Finds which of many intervals overlap a point or a range |
-| 3435 | [`fsst`](pkgs/fsst) | `fsst` | 1.43 | Compresses many short texts, each of which can still be read alone |
-| 3948 | [`yada`](pkgs/double_array) | `double_array` | 1.72 | Finds every key at the start of a text, for the dictionaries of tokenisers |
+| 2862 | [`json-strip-comments`](pkgs/json_comments) | `json_comments` | 2.52 | Blanks out comments and trailing commas in the JSON of configuration files |
+| 2872 | [`twofish`](pkgs/twofish) | `twofish` | 64.03 | Twofish |
+| 2882 | [`totp-rs`](pkgs/otp) | `otp` | 1.29 | The 6-digit codes of authenticator apps (HOTP and TOTP) |
+| 2889 | [`ogg`](pkgs/ogg) | `ogg` | 3.19 | The Ogg container |
+| 3091 | [`permutation`](pkgs/permutation) | `permutation` | 1.26 | The order that sorts a list, to apply to other lists, undo and combine |
+| 3313 | [`sif-itree`](pkgs/interval_tree) | `interval_tree` | 0.76 | Finds which of many intervals overlap a point or a range |
+| 3435 | [`fsst`](pkgs/fsst) | `fsst` | 1.36 | Compresses many short texts, each of which can still be read alone |
+| 3948 | [`yada`](pkgs/double_array) | `double_array` | 1.71 | Finds every key at the start of a text, for the dictionaries of tokenisers |
 | 4175 | [`xorf`](pkgs/fuse_filter) | `fuse_filter` | 0.90 | A set that is smaller and quicker than a Bloom filter, and is wrong as seldom |
-| 4455 | [`louds-rs`](pkgs/louds) | `louds` | 33.86 | Tries and trees in two bits for each node, searched from the front |
-| 4457 | [`trie-rs`](pkgs/louds) | `louds` | 33.86 | Tries and trees in two bits for each node, searched from the front |
-| 5037 | [`min-max-heap`](pkgs/min_max_heap) | `min_max_heap` | 1.40 | A priority queue that gives both the smallest and the largest |
-| 10004 | [`sucds`](pkgs/succinct) | `succinct` | 1.38 | Bits with counting, sorted numbers and wavelet matrices in hardly more room than they need |
-| 10056 | [`skiplist`](pkgs/ranked_set) | `ranked_set` | 2.60 | A sorted set that also knows positions |
+| 4455 | [`louds-rs`](pkgs/louds) | `louds` | 34.01 | Tries and trees in two bits for each node, searched from the front |
+| 4457 | [`trie-rs`](pkgs/louds) | `louds` | 34.01 | Tries and trees in two bits for each node, searched from the front |
+| 5037 | [`min-max-heap`](pkgs/min_max_heap) | `min_max_heap` | 1.39 | A priority queue that gives both the smallest and the largest |
+| 10004 | [`sucds`](pkgs/succinct) | `succinct` | 1.35 | Bits with counting, sorted numbers and wavelet matrices in hardly more room than they need |
+| 10056 | [`skiplist`](pkgs/ranked_set) | `ranked_set` | 2.69 | A sorted set that also knows positions |
 | 10863 | [`divsufsort`](pkgs/suffix_array) | `suffix_array` | 1.42 | Sorts all endings of a text, to find any piece of it |
-| 20000+ | [`ac-library-rs`](pkgs/segment_tree) | `segment_tree` | 1.00 | Sums, minimums and the like over any part of a list that changes |
+| 20000+ | [`ac-library-rs`](pkgs/segment_tree) | `segment_tree` | 0.83 | Sums, minimums and the like over any part of a list that changes |
 
 ## Crates that Blood already covers
 
@@ -285,9 +286,9 @@ just crates-tables                   # regenerate the *_data.blood files
 
 About 40,000 of the outputs are not byte-for-byte equal but count as a match. Floating point results may differ in the last few digits. Where the original crate has a mistake or departs from the specification, the port follows the specification and its README says so under "Differences". Those parts are either left out of the comparison, or compared after correcting the output of the original.
 
-Nineteen of the data structures are compared in another way. `python3 bench/crates.py --check 1000` makes 1,000 random lists of operations or random inputs for each of them, gives them to the crate and to the port in one process, and shows the shortest list it can find for which they differ. Where the crate has a format, the bytes must be the same too.
+Twenty of the data structures are compared in another way. `python3 bench/crates.py --check 1000` makes 1,000 random lists of operations or random inputs for each of them, gives them to the crate and to the port in one process, and shows the shortest list it can find for which they differ. Where the crate has a format, the bytes must be the same too.
 
-[Speed of the ports against the original crates](bench/CRATES.md) compares the time of all 156 packages, with the same outputs.
+[Speed of the ports against the original crates](bench/CRATES.md) compares the time of all 157 packages, with the same outputs.
 
 Tables such as character properties and encodings are in the `*_data.blood` files. They are generated from [crates with pinned versions](tests/crates/Cargo.toml) and are not edited by hand.
 

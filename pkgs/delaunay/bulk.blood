@@ -1,0 +1,361 @@
+namespace delaunay
+
+/// Builds a triangulation of many points at once, much faster than one by one. Vertices are numbered in the order given; of points at the same place only the first counts, and the numbers after it move down.
+pub fn Triangulation.bulk(points: [[f64; 2]], layered: bool = false) -> Triangulation fails { Error } {
+    constrained(points, [], layered) { _, _ => {} }?
+}
+
+/// As `Triangulation.bulk`, with edges that are kept: pairs of positions in `points`. An edge that would cross one that is kept already is left out, and so is one between points at the same place; `crossing` gets the numbers of its vertices.
+pub fn constrained(points: [[f64; 2]], edges: [[u64; 2]], layered: bool = false, crossing: |u64, u64|) -> Triangulation fails { Error } {
+    for p in points { checked(p)? }
+    let t = built(points, edges, crossing)
+    if layered { t.layered = true; layer_all(mut t) }
+    t
+}
+
+// 並べ替えで動かすもの。
+@derive(Copy)
+priv struct Ray { far: f64, at: [f64; 2], id: u32 }
+
+// 中心に近い順。同じ遠さなら、x か y の大きい方を先にする。
+priv fn Ray.cmp_near(a: Ray, b: Ray) -> std.Ordering {
+    if a.far < b.far { return .Less }
+    if a.far > b.far { return .Greater }
+    if before(b.at, a.at) { return .Less }
+    if before(a.at, b.at) { return .Greater }
+    .Equal
+}
+
+// 中心から外へ順に足すので、足す頂点はいつも今の凸包の外にある。近くの辺は、中心から見た角度の表で引く(Sweep-circle 法)。
+priv fn built(points: [[f64; 2]], edges: [[u64; 2]], crossing: |u64, u64|) -> Triangulation {
+    let t = Triangulation.new()
+    if points.is_empty() { return t }
+    let (x, y) = (0.0f64, 0.0f64)
+    for p in points { x += p[0]; y += p[1] }
+    let share = 1.0 / points.len().to_f64()
+    let middle = [x * share, y * share]
+    let rays: Vec<Ray> = [Ray { far: distance2(middle, points[k]), at: points[k], id: k.to_u32() } for k in 0..points.len()]
+    rays.sort_by() { a: Ray, b: Ray => a.cmp_near(b) }
+
+    // 同じ場所の点を 1 つにまとめる。names は元の番号から新しい番号へ。
+    let names: Vec<u32> = [k.to_u32() for k in 0..points.len()]
+    let (order, twins): (Vec<u32>, u64) = (Vec.with_capacity(points.len()), 0)
+    let k = 0u64
+    while k < rays.len() {
+        let (end, least) = (k + 1, rays[k].id)
+        while end < rays.len() && same(rays[end].at, rays[k].at) {
+            least = std.num.min(least, rays[end].id)
+            end += 1
+        }
+        for i in k..end { names[rays[i].id.to_u64()] = least }
+        order.push(least)
+        twins += end - k - 1
+        k = end
+    }
+    t.reserve(points.len() - twins)
+    if twins == 0 {
+        for p in points { add_vertex(mut t, p) }
+    } else {
+        for i in 0..points.len() {
+            let first = names[i].to_u64()
+            names[i] = if first == i { add_vertex(mut t, points[i]).to_u32() } else { names[first] }
+        }
+        for v in mut order { v = names[v.to_u64()] }
+    }
+    let todo = Edges.new(order, names, edges)
+    t.grow(order, mut todo, crossing)
+    t.near = 0
+    t
+}
+
+// 足す辺を、後から入る方の頂点の順に並べたもの。pairs の後ろから使う。
+priv struct Edges { pairs: Vec<[u32; 2]>, skipped: Vec<[u32; 2]>, missing: Vec<u64> }
+
+priv fn Edges.new(order: [u32], names: [u32], edges: [[u64; 2]]) -> Edges {
+    if edges.is_empty() { return Edges { pairs: [], skipped: [], missing: [] } }
+    let rank: Vec<u32> = Vec.filled(order.len(), 0)
+    for k in 0..order.len() { rank[order[k].to_u64()] = k.to_u32() }
+    // 遠い順に、同じ頂点の中では元の順に並べる。
+    let starts: Vec<u64> = Vec.filled(order.len() + 1, 0)
+    let pairs: Vec<[u32; 2]> = Vec.with_capacity(edges.len())
+    for e in edges {
+        let (a, b) = (names[e[0]], names[e[1]])
+        let swap = rank[a.to_u64()] < rank[b.to_u64()]
+        pairs.push(if swap { [b, a] } else { [a, b] })
+        starts[order.len() - rank[pairs[pairs.len() - 1][0].to_u64()].to_u64()] += 1
+    }
+    for k in 1..starts.len() { starts[k] += starts[k - 1] }
+    let sorted: Vec<[u32; 2]> = Vec.filled(pairs.len(), [0, 0])
+    for p in pairs {
+        let place = order.len() - 1 - rank[p[0].to_u64()].to_u64()
+        sorted[starts[place]] = p
+        starts[place] += 1
+    }
+    Edges { pairs: move sorted, skipped: [], missing: [] }
+}
+
+// 頂点 v が入ったので、もう両端が揃った辺を足す。
+priv fn Triangulation.keep_ready(mut t: Triangulation, mut todo: Edges, v: u64, crossing: |u64, u64|) {
+    while !todo.pairs.is_empty() {
+        let p = todo.pairs[todo.pairs.len() - 1]
+        let (from, to) = (p[0].to_u64(), p[1].to_u64())
+        if todo.missing.contains(from) || todo.missing.contains(to) {
+            todo.skipped.push(p)
+        } else {
+            if from != v { return }
+            if t.keep(from, to).is_empty() { crossing(from, to) }
+        }
+        todo.pairs.truncate(todo.pairs.len() - 1)
+    }
+}
+
+priv fn Triangulation.grow(mut t: Triangulation, order: [u32], mut todo: Edges, crossing: |u64, u64|) {
+    let n = order.len()
+    if n < 2 {
+        while !todo.pairs.is_empty() { t.keep_ready(mut todo, order[0].to_u64(), crossing) }
+        return
+    }
+    // 3 点までは、crate と同じく元の順に入れる。
+    if n == 2 {
+        join_two(mut t, 0, 1)
+        for v in 0..2 { t.keep_ready(mut todo, order[v].to_u64(), crossing) }
+        return
+    }
+    let first = order[0].to_u64()
+    let last = [first, order[1].to_u64(), order[2].to_u64()]
+    join_two(mut t, last[0], last[1])
+    t.connect_near(last[2], first)
+    for v in last { t.keep_ready(mut todo, v, crossing) }
+    let (k, turn) = (3u64, 0u64)
+    let rim = Rim.empty()
+    loop {
+        if t.center_of(last) is .Some(c) { if t.rim(c, mut rim) { break } }
+        if k == n { return }
+        let v = order[k].to_u64()
+        t.connect_near(v, first)
+        t.keep_ready(mut todo, v, crossing)
+        last[turn] = v
+        turn = (turn + 1) % 3
+        k += 1
+    }
+    let convex = true
+    let work: Vec<u64> = []
+    for i in k..n {
+        let v = order[i].to_u64()
+        convex = convex && !todo.pairs.is_empty()
+        if !t.sweep(v, convex, mut rim, mut work) { todo.missing.push(v) }
+        if convex { t.keep_ready(mut todo, v, crossing) }
+    }
+    if !convex { t.fill_dents(mut work) }
+    for v in todo.missing { t.connect_near(v, first) }
+    for p in todo.skipped {
+        let (from, to) = (p[0].to_u64(), p[1].to_u64())
+        if t.keep(from, to).is_empty() { crossing(from, to) }
+    }
+}
+priv fn Triangulation.connect_near(mut t: Triangulation, v: u64, near: u64) { connect(mut t, v, find(t, t.spots[v], near)) }
+
+// 最後の 3 点の重心。どれかの三角形の中にあるときだけ、角度の中心に使う。
+priv fn Triangulation.center_of(t: Triangulation, three: [u64; 3]) -> Option<[f64; 2]> {
+    if t.is_flat() { return .None }
+    let (x, y) = (0.0f64, 0.0f64)
+    for v in three { x += t.spots[v][0]; y += t.spots[v][1] }
+    // f32 での 1/3。crate と同じ場所にする。
+    let c = [x * 0.3333333432674408, y * 0.3333333432674408]
+    if find(t, c, three[0]) is .On(.Face(_)) { .Some(c) } else { .None }
+}
+
+// 頂点を凸包の外に足し、鋭い角度のへこみだけ埋める。辺の向こう側になければ何もせず false。
+priv fn Triangulation.sweep(mut t: Triangulation, v: u64, convex: bool, mut rim: Rim, mut work: Vec<u64>) -> bool {
+    let at = t.spots[v]
+    let angle = turned(at, rim.center)
+    let edge = rim.edge_at(angle)
+    if side_of(t, edge, at) <= 0.0 { return false }
+    attach(mut t, edge, v)
+    let (left, right) = (t.ccw(edge), t.next(edge) ^ 1)
+    t.work.truncate(0)
+    t.work.push(edge)
+    legalize(mut t, false)
+    loop {
+        let old = left
+        left = t.prev(left)
+        let (from, to) = (t.spots[t.from(left)], t.spots[t.to(left)])
+        if !(convex || !is_behind(at, to, from) || angle == turned(to, rim.center)) { break }
+        if side(from, to, at) <= 0.0 { break }
+        let outer = close(mut t, left)
+        work.truncate(0)
+        work.push(old / 2)
+        work.push(left / 2)
+        relax(mut t, mut work, 0)
+        left = outer
+    }
+    loop {
+        let after = t.next(right)
+        let (from, to) = (t.spots[t.from(after)], t.spots[t.to(after)])
+        if !(convex || !is_behind(from, at, to) || angle == turned(from, rim.center)) { break }
+        if side(from, to, at) <= 0.0 { break }
+        let outer = close(mut t, right)
+        work.truncate(0)
+        work.push(right / 2)
+        work.push(after / 2)
+        relax(mut t, mut work, 0)
+        right = outer
+    }
+    // 外側に面した、v から出る辺。
+    let first = t.outs[v].to_u64()
+    let out = first
+    while t.face(out) != OUTER {
+        out = t.ccw(out)
+        if out == first { return true }
+    }
+    let into = t.prev(out)
+    rim.insert(turned(t.spots[t.from(into)], rim.center), angle, turned(t.spots[t.to(out)], rim.center), into, out)
+    true
+}
+
+// p が、a から b への線分の b より先にあるかどうか。
+priv fn is_behind(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> bool {
+    let (x, y) = (b[0] - a[0], b[1] - a[1])
+    (p[0] - a[0]) * x + (p[1] - a[1]) * y > x * x + y * y + std.f64.EPSILON
+}
+
+// 残ったへこみをすべて埋めて、凸にする。
+priv fn Triangulation.fill_dents(mut t: Triangulation, mut work: Vec<u64>) {
+    let hull: Vec<u64> = Vec.with_capacity(64)
+    let e = t.faces[OUTER].to_u64()
+    work.truncate(0)
+    loop {
+        hull.push(e)
+        e = t.next(e)
+        while hull.len() >= 2 {
+            let (one, two) = (hull[hull.len() - 2], hull[hull.len() - 1])
+            if side_of(t, one, t.spots[t.to(two)]) <= 0.0 { break }
+            work.push(one / 2)
+            work.push(two / 2)
+            let outer = close(mut t, one)
+            hull.truncate(hull.len() - 2)
+            hull.push(outer)
+            relax(mut t, mut work, 0)
+        }
+        if hull.len() > 1 && e == hull[1] { return }
+    }
+}
+
+// 中心から見た角度の代わりの数。0 から 1 まで、時計回りに増える。
+@inline(always)
+priv fn turned(p: [f64; 2], center: [f64; 2]) -> f64 {
+    let (x, y) = (p[0] - center[0], p[1] - center[1])
+    let part = x / (x.abs() + y.abs())
+    1.0 - (if y > 0.0 { 3.0 - part } else { 1.0 + part }) * 0.25
+}
+
+@derive(Copy)
+priv struct Node { angle: f64, edge: u32, left: u32, right: u32 }
+
+// 外側に面した辺を、中心から見た角度で引く表。
+priv struct Rim {
+    center: [f64; 2],
+    // 角度を等しく分けた区切りごとの、そこを含む辺。
+    buckets: Vec<u32>,
+    nodes: Vec<Node>,
+    spare: Vec<u32>,
+}
+
+priv fn Rim.empty() -> Rim { Rim { center: [0.0, 0.0], buckets: [], nodes: [], spare: [] } }
+
+priv fn within(from: f64, to: f64, angle: f64) -> bool {
+    if from < to { from <= angle && angle < to } else { from <= angle || angle < to }
+}
+
+// 今の凸包から作る。角度の順に並ばないときは作れない。
+priv fn Triangulation.rim(t: Triangulation, center: [f64; 2], mut r: Rim) -> bool {
+    let hull = t.hull()
+    r.nodes.truncate(0)
+    let n = hull.len()
+    for k in 0..n {
+        let (from, to) = (turned(t.spots[t.from(hull[k])], center), turned(t.spots[t.to(hull[k])], center))
+        if k > 0 && within(r.nodes[k - 1].angle, from, to) { return false }
+        if from == to || from.is_nan() || to.is_nan() { return false }
+        r.nodes.push(Node { angle: from, edge: hull[k].to_u32(), left: ((k + n - 1) % n).to_u32(), right: ((k + 1) % n).to_u32() })
+    }
+    r.center = center
+    r.divide(8)
+    true
+}
+
+priv fn Rim.floor(r: Rim, angle: f64) -> u64 { (angle * r.buckets.len().to_f64()).to_u64() % r.buckets.len() }
+priv fn Rim.ceil(r: Rim, angle: f64) -> u64 { (angle * r.buckets.len().to_f64()).ceil().to_u64() % r.buckets.len() }
+
+priv fn Rim.divide(mut r: Rim, count: u64) {
+    r.buckets = Vec.filled(count, NONE)
+    let first = 0u64
+    while r.spare.contains(first.to_u32()) { first += 1 }
+    let start = r.ceil(r.nodes[first].angle)
+    r.buckets[start] = first.to_u32()
+    let k = first
+    loop {
+        let node = r.nodes[k]
+        r.paint(r.ceil(node.angle), r.ceil(r.nodes[node.right.to_u64()].angle), k)
+        k = node.right.to_u64()
+        if k == first { return }
+    }
+}
+priv fn Rim.paint(mut r: Rim, from: u64, to: u64, node: u64) {
+    if from <= to {
+        for k in from..to { r.buckets[k] = node.to_u32() }
+    } else {
+        for k in from..r.buckets.len() { r.buckets[k] = node.to_u32() }
+        for k in 0..to { r.buckets[k] = node.to_u32() }
+    }
+}
+
+priv fn Rim.edge_at(r: Rim, angle: f64) -> u64 {
+    let node = r.nodes[r.buckets[r.floor(angle)].to_u64()]
+    loop {
+        let after = r.nodes[node.right.to_u64()]
+        if within(node.angle, after.angle, angle) { return node.edge.to_u64() }
+        node = after
+    }
+}
+
+// 頂点を足した後の 2 辺を入れ、その間に隠れた辺を除く。
+priv fn Rim.insert(mut r: Rim, left_angle: f64, angle: f64, right_angle: f64, left_edge: u64, right_edge: u64) {
+    let left = r.buckets[r.floor(left_angle)].to_u64()
+    while r.nodes[left].angle != left_angle { left = r.nodes[left].right.to_u64() }
+    let right = r.nodes[left].right.to_u64()
+    while r.nodes[right].angle != right_angle {
+        let node = r.nodes[right]
+        r.spare.push(right.to_u32())
+        r.nodes[node.left.to_u64()].right = node.right
+        r.nodes[node.right.to_u64()].left = node.left
+        right = node.right.to_u64()
+    }
+    let new = r.nodes.len()
+    if (try r.spare.pop()) is .Ok(k) { new = k.to_u64() }
+    let (edge, end) = (right_edge, right_angle)
+    if left_angle == angle {
+        r.spare.push(left.to_u32())
+        left = r.nodes[left].left.to_u64()
+    } else {
+        r.nodes[left].edge = left_edge.to_u32()
+    }
+    if right_angle == angle {
+        if left_angle != right_angle { r.spare.push(right.to_u32()) }
+        edge = r.nodes[right].edge.to_u64()
+        right = r.nodes[right].right.to_u64()
+        end = r.nodes[right].angle
+    }
+    r.nodes[left].right = new.to_u32()
+    r.nodes[right].left = new.to_u32()
+    let node = Node { angle, edge: edge.to_u32(), left: left.to_u32(), right: right.to_u32() }
+    if new < r.nodes.len() { r.nodes[new] = node } else { r.nodes.push(node) }
+    let middle = r.ceil(angle)
+    r.paint(r.ceil(left_angle), middle, left)
+    r.paint(middle, r.ceil(end), new)
+    let (size, count) = (r.nodes.len() - r.spare.len(), r.buckets.len())
+    if count * 2 < size {
+        r.divide(count * 2)
+    } else if count > size * 4 && count >= 64 {
+        r.divide(count / 4)
+    }
+}

@@ -169,6 +169,8 @@ min-max-heap = "1"
 ordered-multimap = "0.7"
 permutation = "0.4"
 sif-itree = "0.4"
+# geometry
+spade = "2.15"
 # indexes
 bitpacking = "0.9"
 daachorse = "5.1"

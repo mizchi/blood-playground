@@ -1,0 +1,229 @@
+namespace delaunay
+
+/// What `refine` aims for. The defaults suit most uses.
+pub struct Refinement {
+    /// The largest radius of the circle through the vertices of a triangle, divided by its shortest edge. 1 means no angle below 30°, 0.71 none below 45°. Values below about 0.9 (34°) may never be reached. See `ratio_of`.
+    ratio: f64 = 1.0
+    /// Triangles with a smaller area stay as they are, unless they are larger than `most_area`.
+    least_area: f64 = 0.0
+    /// Triangles with a larger area are always divided.
+    most_area: f64 = 1.7976931348623157e308
+    /// How many vertices may be added; ten times as many as there are if `None`.
+    most_added: Option<u64> = .None
+    /// Whether kept edges may be split into several.
+    split_kept: bool = true
+    /// Leaves triangles outside the outline made by the kept edges as they are, and those in its holes. Going inwards from the hull, every kept edge changes between outside and inside.
+    skip_outside: bool = false
+}
+/// The `ratio` that stands for a smallest angle in degrees.
+pub fn Refinement.ratio_of(degrees: f64) -> f64 {
+    let s = std.f64.sin(degrees * (std.f64.PI / 180.0))
+    if s == 0.0 { std.f64.INFINITY } else { 0.5 / s }
+}
+
+pub struct Refined {
+    /// Whether every triangle that can be improved was. False when `most_added` was reached.
+    complete: bool
+    /// With `skip_outside`, the triangles outside the outline and in its holes, in order.
+    outside: Vec<u64>
+}
+
+// 細分の途中で使うもの。
+priv struct Task {
+    // 始める前の頂点の数。
+    first: u64,
+    // 足した頂点が、元はどの頂点の間の辺にあったか。途中でなければ NONE。
+    origins: Vec<[u32; 2]>,
+    outside: Vec<bool>,
+    edges: std.VecDeque<u64>,
+    faces: std.VecDeque<u64>,
+    split_kept: bool,
+}
+priv fn Task.origin(k: Task, v: u64) -> Option<[u32; 2]> { if v < k.first || k.origins[v - k.first][0] == NONE { .None } else { .Some(k.origins[v - k.first]) } }
+priv fn Task.is_outside(k: Task, face: u64) -> bool { face < k.outside.len() && k.outside[face] }
+priv fn Task.leave_out(mut k: Task, face: u64) {
+    while k.outside.len() <= face { k.outside.push(false) }
+    k.outside[face] = true
+}
+
+/// Adds vertices until no triangle has a small angle or a large area: Ruppert's algorithm for meshes. Edges that are kept and edges of the hull may be split but stay where they are. A small angle between two of those stays too.
+pub fn Triangulation.refine(mut t: Triangulation, wanted: Refinement) -> Refined {
+    let task = Task { first: t.len(), origins: [], outside: if wanted.skip_outside { outer_faces(t) } else { [] }, edges: std.VecDeque.new(), faces: std.VecDeque.new(), split_kept: wanted.split_kept }
+    for k in 0..t.edge_count() { if if task.split_kept { must_stay(t, 2 * k) } else { t.is_on_hull(2 * k) } { task.edges.push_back(2 * k) } }
+    for f in 1..=t.triangle_count() { task.faces.push_back(f) }
+    let most = t.len() + wanted.most_added.unwrap_or(10 * t.len())
+    let (forced, work): (Vec<u64>, Vec<u64>) = ([], [])
+    let complete = true
+    loop {
+        if t.len() >= most { complete = false; break }
+        // 分けると決めた辺を、先に分ける。
+        if (try forced.pop()) is .Ok(e) {
+            // 分けられなければ、同じ三角形をまた試さない。
+            if !split_edge(mut t, mut task, e) { let _ = task.faces.pop_back() }
+            continue
+        }
+        if task.edges.pop_front() is .Some(edge) {
+            for e in [edge, edge ^ 1] {
+                let f = t.face(e)
+                if f == OUTER || task.is_outside(f) { continue }
+                if crowds(t, e, t.spots[t.from(t.prev(e))]) { let _ = split_edge(mut t, mut task, edge) }
+            }
+            continue
+        }
+        let .Some(f) = task.faces.pop_front() else { break }
+        if task.is_outside(f) || !needs_work(t, task, wanted, f) { continue }
+        let at = t.circle(f).center
+        // 0 に近すぎる座標は 0 にする。
+        for x in mut at { if x.abs() < LEAST { x = 0.0 } }
+        if !(at[0].abs() <= MOST && at[1].abs() <= MOST) { continue }
+        let spot = find(t, at, t.from(t.sides(f)[0]))
+        work.truncate(0)
+        match spot {
+            .On(.Edge(e)) => {
+                if t.is_kept(e) {
+                    if task.split_kept { forced.push(e & ~1u64) }
+                    continue
+                }
+                for side in [e, e ^ 1] { if t.face(side) != OUTER { work.push(t.next(side)); work.push(t.prev(side)) } }
+            },
+            .On(.Face(other)) => {
+                if task.is_outside(other) { continue }
+                for e in t.sides(other) { work.push(e) }
+            },
+            _ => { continue },
+        }
+        // 足したときに入れ替わる辺を順に見て、動かせない辺に近すぎれば足さずにその辺を分ける。
+        let crowded = false
+        while (try work.pop()) is .Ok(e) {
+            if must_stay(t, e) {
+                if crowds(t, e, at) {
+                    crowded = true
+                    if task.split_kept || !t.is_kept(e) { forced.push(e & ~1u64) }
+                }
+                continue
+            }
+            let other = e ^ 1
+            let (next, prev) = (t.next(other), t.prev(other))
+            if in_circle(t.spots[t.from(prev)], t.spots[t.to(e)], t.spots[t.from(e)], at) { work.push(next); work.push(prev) }
+        }
+        if !crowded {
+            let v = add_vertex(mut t, at)
+            connect(mut t, v, spot)
+            note(mut t, v)
+            task.origins.push([NONE, NONE])
+            task.add_faces(t, v)
+        } else if !forced.is_empty() {
+            task.faces.push_back(f)
+        }
+    }
+    for v in task.first..t.len() { if task.origin(v).is_some() { settle_spokes(mut t, v) } }
+    let outside: Vec<u64> = []
+    for f in 0..task.outside.len() { if task.outside[f] { outside.push(f) } }
+    Refined { complete, outside: move outside }
+}
+
+priv fn must_stay(t: Triangulation, edge: u64) -> bool { t.is_kept(edge) || t.is_on_hull(edge) }
+// 点が、辺を直径とする円の中にあるかどうか。
+priv fn crowds(t: Triangulation, edge: u64, p: [f64; 2]) -> bool {
+    let (a, b) = (t.spots[t.from(edge)], t.spots[t.to(edge)])
+    distance2(p, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]) < distance2(a, b) * 0.25
+}
+
+priv fn Task.add_faces(mut k: Task, t: Triangulation, v: u64) {
+    let first = t.outs[v].to_u64()
+    let e = first
+    loop {
+        if t.face(e) != OUTER { k.faces.push_back(t.face(e)) }
+        e = t.ccw(e)
+        if e == first { return }
+    }
+}
+
+priv fn needs_work(t: Triangulation, task: Task, wanted: Refinement, face: u64) -> bool {
+    let area = t.area(face)
+    if area > wanted.most_area { return true }
+    if area < wanted.least_area { return false }
+    let s = t.sides(face)
+    let (a, b, c) = (t.length2(s[0]), t.length2(s[1]), t.length2(s[2]))
+    let (edge, length2) = if a < b && a < c { (s[0], a) } else if b < c { (s[1], b) } else { (s[2], c) }
+    if !(t.circle(face).radius2 / length2 > wanted.ratio * wanted.ratio) { return false }
+    if must_stay(t, edge) { return true }
+    // いちばん短い辺が、同じ頂点から出る 2 本の動かせない辺の間にあれば、角はもう広がらない。
+    let .Some(one) = task.origin(t.from(edge)) else { return true }
+    let .Some(two) = task.origin(t.to(edge)) else { return true }
+    one[0] != two[0] && one[0] != two[1] && one[1] != two[0] && one[1] != two[1]
+}
+
+// 動かせない辺を 2 つに分ける。鋭い角の両側で互いに分け続けないよう、2 度目からは元の頂点からの長さを 2 の累乗にする。
+priv fn split_edge(mut t: Triangulation, mut task: Task, edge: u64) -> bool {
+    let (from, to) = (t.from(edge), t.to(edge))
+    let (one, two) = (task.origin(from), task.origin(to))
+    let (a, b) = (0.5f64, 0.5f64)
+    if one.is_some() || two.is_some() {
+        let half = t.length2(edge).sqrt() * 0.5
+        let near = 0.5 * std.f64.exp2(std.f64.round(std.f64.log2(half))) / half
+        if one.is_none() { a = 1.0 - near; b = near } else { a = near; b = 1.0 - near }
+    }
+    let (p, q) = (t.spots[from], t.spots[to])
+    let at = [p[0] * a + q[0] * b, p[1] * a + q[1] * b]
+    if !is_fine(at) || !fits_edge(t, edge, at) { return false }
+    let kept = t.is_kept(edge)
+    if kept && !task.split_kept { return false }
+    let (left, right) = (task.is_outside(t.face(edge)), task.is_outside(t.face(edge ^ 1)))
+    let v = add_vertex(mut t, at)
+    let parts = split(mut t, edge, v)
+    task.origins.push(one.unwrap_or(two.unwrap_or([from.to_u32(), to.to_u32()])))
+    if kept { keep_parts(mut t, parts) }
+    for e in parts {
+        if left { task.leave_out(t.face(e)) }
+        if right { task.leave_out(t.face(e ^ 1)) }
+    }
+    settle(mut t, v)
+    note(mut t, v)
+    task.add_faces(t, v)
+    let first = t.outs[v].to_u64()
+    let e = first
+    loop {
+        if t.face(e) != OUTER && must_stay(t, t.next(e)) { task.edges.push_back(t.next(e) & ~1u64) }
+        e = t.ccw(e)
+        if e == first { break }
+    }
+    for e in parts { task.edges.push_back(e & ~1u64) }
+    true
+}
+priv fn is_fine(at: [f64; 2]) -> bool {
+    for x in at { if !(x == 0.0 || x.abs() >= LEAST && x.abs() <= MOST) { return false } }
+    true
+}
+// 丸めた場所が、両側の三角形からはみ出していないかどうか。
+priv fn fits_edge(t: Triangulation, edge: u64, at: [f64; 2]) -> bool {
+    for e in [edge, edge ^ 1] {
+        if t.face(e) == OUTER { continue }
+        let other = t.spots[t.from(t.prev(e))]
+        if side(t.spots[t.from(e)], other, at) >= 0.0 || side(other, t.spots[t.to(e)], at) >= 0.0 { return false }
+    }
+    true
+}
+
+// 凸包から内側へ、動かせない辺を越えるごとに外と中を入れ替えて、外の三角形を集める。
+priv fn outer_faces(t: Triangulation) -> Vec<bool> {
+    if t.is_flat() { return [] }
+    // 面ごとの、最後に着いたときの色。0 はまだ。
+    let (now, after): (Vec<u64>, Vec<u64>) = ([e ^ 1 for e in t.hull()], [])
+    let (even, odd): (Vec<bool>, Vec<bool>) = (Vec.filled(t.faces.len(), false), Vec.filled(t.faces.len(), false))
+    let turn = false
+    loop {
+        while (try now.pop()) is .Ok(e) {
+            let (kept, f) = (t.is_kept(e), t.face(e))
+            if f == OUTER { continue }
+            let new = if kept != turn { !odd[f] } else { !even[f] }
+            if !new { continue }
+            if kept != turn { odd[f] = true } else { even[f] = true }
+            for side in [t.prev(e) ^ 1, t.next(e) ^ 1] { if kept { after.push(side) } else { now.push(side) } }
+        }
+        if after.is_empty() { break }
+        std.mem.swap(mut now, mut after)
+        turn = !turn
+    }
+    move even
+}

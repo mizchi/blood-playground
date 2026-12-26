@@ -21,8 +21,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `decode` | 500 lists of 9 values | `rlp` 0.6.1 | 1.42 |
-| `encode` | 500 lists of 9 values | `rlp` 0.6.1 | 1.91 |
+| `decode` | 500 lists of 9 values | `rlp` 0.6.1 | 1.43 |
+| `encode` | 500 lists of 9 values | `rlp` 0.6.1 | 1.96 |
 <!-- /speed -->
 
 ## Differences from the crate

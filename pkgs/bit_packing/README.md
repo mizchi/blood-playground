@@ -26,7 +26,7 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `pack` | Pack 10,240 numbers in rising order | `bitpacking` 0.9.3 | 1.04 |
+| `pack` | Pack 10,240 numbers in rising order | `bitpacking` 0.9.3 | 1.06 |
 | `unpack` | Unpack 10,240 numbers in rising order | `bitpacking` 0.9.3 | 1.14 |
 <!-- /speed -->
 

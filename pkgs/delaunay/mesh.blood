@@ -1,0 +1,345 @@
+namespace delaunay
+
+// 向きのある辺。面の周りを反時計回りに next で進む。外側の面だけは時計回りになる。
+// 辺 e の逆向きは e ^ 1 で、向きのない辺の番号は e / 2。
+@derive(Copy)
+priv struct Half { next: u32, prev: u32, face: u32, from: u32 }
+
+@inline(always)
+priv fn half(next: u64, prev: u64, face: u64, from: u64) -> Half {
+    Half { next: next.to_u32(), prev: prev.to_u32(), face: face.to_u32(), from: from.to_u32() }
+}
+
+// まだ辺のない頂点と、まだ辺のない外側の面が持つ番号。
+priv const NONE: u32 = 0xffff_ffff
+priv const OUTER: u64 = 0
+
+priv fn Triangulation.add_edge(mut t: Triangulation, one: Half, other: Half) -> u64 {
+    let e = t.halves.len()
+    t.halves.push(one)
+    t.halves.push(other)
+    t.fixed.push(false)
+    e
+}
+priv fn Triangulation.add_face(mut t: Triangulation, edge: u64) -> u64 {
+    t.faces.push(edge.to_u32())
+    t.faces.len() - 1
+}
+priv fn add_vertex(mut t: Triangulation, at: [f64; 2]) -> u64 {
+    t.spots.push(at)
+    t.outs.push(NONE)
+    t.spots.len() - 1
+}
+@inline(always)
+priv fn Triangulation.leave(mut t: Triangulation, v: u64, e: u64) { t.outs[v] = e.to_u32() }
+@inline(always)
+priv fn Triangulation.link(mut t: Triangulation, e: u64, next: u64) {
+    t.halves[e].next = next.to_u32()
+    t.halves[next].prev = e.to_u32()
+}
+
+priv fn join_two(mut t: Triangulation, a: u64, b: u64) {
+    t.add_edge(half(1, 1, OUTER, a), half(0, 0, OUTER, b))
+    t.leave(a, 0)
+    t.leave(b, 1)
+    t.faces[OUTER] = 0
+}
+
+// 頂点が一直線に並ぶとき、端の end の先に v を繋ぐ。
+priv fn lengthen(mut t: Triangulation, end: u64, v: u64) {
+    let out = t.outs[end].to_u64()
+    let e = t.halves.len()
+    t.add_edge(half(out, e + 1, OUTER, v), half(e, out ^ 1, OUTER, end))
+    t.halves[out].prev = e.to_u32()
+    t.halves[out ^ 1].next = (e + 1).to_u32()
+    t.leave(v, e)
+}
+
+// 頂点が一直線に並ぶとき、辺の途中に v を挟む。
+priv fn split_line(mut t: Triangulation, edge: u64, v: u64) -> [u64; 2] {
+    let back = edge ^ 1
+    let (after, before, to) = (t.next(edge), t.prev(back), t.to(edge))
+    let e = t.halves.len()
+    if after == back {
+        t.add_edge(half(e + 1, edge, OUTER, v), half(back, e, OUTER, to))
+    } else {
+        t.add_edge(half(after, edge, OUTER, v), half(back, before, OUTER, to))
+        t.halves[after].prev = e.to_u32()
+        t.halves[before].next = (e + 1).to_u32()
+    }
+    t.halves[edge].next = e.to_u32()
+    t.halves[back].prev = (e + 1).to_u32()
+    t.halves[back].from = v.to_u32()
+    t.leave(to, e + 1)
+    t.leave(v, e)
+    [edge, e]
+}
+
+// 外側に面した辺と v とで三角形を作る。
+priv fn attach(mut t: Triangulation, edge: u64, v: u64) {
+    let old = t.halves[edge]
+    let (after, before) = (old.next.to_u64(), old.prev.to_u64())
+    let (from, to) = (old.from.to_u64(), t.to(edge))
+    let (e, f) = (t.halves.len(), t.faces.len())
+    t.add_edge(half(e + 2, edge, f, to), half(after, e + 3, OUTER, v))
+    t.add_edge(half(edge, e, f, v), half(e + 1, before, OUTER, from))
+    t.add_face(edge)
+    t.leave(v, e + 2)
+    t.halves[edge] = half(e, e + 2, f, from)
+    t.faces[OUTER] = (e + 3).to_u32()
+    t.halves[after].prev = (e + 1).to_u32()
+    t.halves[before].next = (e + 3).to_u32()
+}
+
+// 外側に面した辺とその次の辺とで三角形を作る。新しく外側に面する辺を返す。
+priv fn close(mut t: Triangulation, edge: u64) -> u64 {
+    let one = t.halves[edge]
+    let second = one.next.to_u64()
+    let two = t.halves[second]
+    let (before, after) = (one.prev.to_u64(), two.next.to_u64())
+    let (e, f) = (t.halves.len(), t.faces.len())
+    t.add_edge(half(edge, second, f, t.to(second)), half(after, before, OUTER, one.from.to_u64()))
+    t.halves[before].next = (e + 1).to_u32()
+    t.halves[after].prev = (e + 1).to_u32()
+    t.halves[edge] = half(second, e, f, one.from.to_u64())
+    t.halves[second] = half(e, edge, f, two.from.to_u64())
+    t.faces[OUTER] = (e + 1).to_u32()
+    t.add_face(e)
+    e + 1
+}
+
+priv fn split_face(mut t: Triangulation, face: u64, v: u64) {
+    let a = t.faces[face].to_u64()
+    let b = t.next(a)
+    let c = t.next(b)
+    let (va, vb, vc) = (t.from(a), t.from(b), t.from(c))
+    let (e, f) = (t.halves.len(), t.faces.len())
+    t.add_face(b)
+    t.add_face(c)
+    t.leave(v, e + 1)
+    t.halves[a] = half(e, e + 5, face, va)
+    t.halves[b] = half(e + 2, e + 1, f, vb)
+    t.halves[c] = half(e + 4, e + 3, f + 1, vc)
+    t.add_edge(half(e + 5, a, face, vb), half(b, e + 2, f, v))
+    t.add_edge(half(e + 1, b, f, vc), half(c, e + 4, f + 1, v))
+    let _ = t.add_edge(half(e + 3, c, f + 1, va), half(a, e, face, v))
+}
+
+// 片側だけに三角形がある辺を分ける。edge の側が三角形。
+priv fn split_half(mut t: Triangulation, edge: u64, v: u64) -> [u64; 2] {
+    let back = edge ^ 1
+    let (after, before) = (t.next(edge), t.prev(edge))
+    let (apex, to) = (t.from(before), t.to(edge))
+    let (back_prev, back_face, face) = (t.prev(back), t.face(back), t.face(edge))
+    let (e, f) = (t.halves.len(), t.faces.len())
+    t.add_edge(half(e + 2, after, f, apex), half(before, edge, face, v))
+    t.add_edge(half(after, e, f, v), half(back, back_prev, back_face, to))
+    t.add_face(e + 2)
+    t.leave(v, e + 2)
+    t.halves[back_prev].next = (e + 3).to_u32()
+    t.halves[after] = half(e, e + 2, f, to)
+    t.halves[before].prev = (e + 1).to_u32()
+    t.halves[back].prev = (e + 3).to_u32()
+    t.halves[back].from = v.to_u32()
+    t.halves[edge].next = (e + 1).to_u32()
+    t.leave(to, e + 3)
+    t.faces[face] = edge.to_u32()
+    [edge, e + 2]
+}
+
+// 両側に三角形がある辺を分ける。
+priv fn split_full(mut t: Triangulation, edge: u64, v: u64) -> [u64; 2] {
+    let back = edge ^ 1
+    let (one, two) = (t.halves[edge], t.halves[back])
+    let (f0, f1) = (one.face.to_u64(), two.face.to_u64())
+    let (ep, en, tn, tp) = (one.prev.to_u64(), one.next.to_u64(), two.next.to_u64(), two.prev.to_u64())
+    let (v1, v2, v3, v4) = (one.from.to_u64(), t.from(tp), two.from.to_u64(), t.from(ep))
+    let (e, f) = (t.halves.len(), t.faces.len())
+    t.halves[edge] = half(e + 5, ep, f0, v1)
+    t.halves[back] = half(tn, e, f1, v)
+    t.add_edge(half(back, tn, f1, v2), half(tp, e + 2, f, v))
+    t.add_edge(half(e + 1, tp, f, v3), half(en, e + 4, f + 1, v))
+    t.add_edge(half(e + 3, en, f + 1, v4), half(ep, edge, f0, v))
+    t.halves[en] = half(e + 4, e + 3, f + 1, v3)
+    t.halves[tp] = half(e + 2, e + 1, f, v2)
+    t.halves[tn].next = e.to_u32()
+    t.halves[ep].prev = (e + 5).to_u32()
+    t.leave(v, back)
+    t.leave(v3, e + 2)
+    t.faces[f0] = edge.to_u32()
+    t.faces[f1] = e.to_u32()
+    t.add_face(e + 2)
+    t.add_face(e + 4)
+    [edge, e + 3]
+}
+
+// 辺を挟む四角形の、もう一方の対角線に置き換える。edge は向きのない辺の番号。
+priv fn flip(mut t: Triangulation, edge: u64) {
+    let (e, r) = (2 * edge, 2 * edge + 1)
+    let (one, two) = (t.halves[e], t.halves[r])
+    let (en, ep, tn, tp) = (one.next.to_u64(), one.prev.to_u64(), two.next.to_u64(), two.prev.to_u64())
+    let (a, b) = (t.halves[ep].from, t.halves[tp].from)
+    t.halves[e] = Half { next: two.prev, prev: one.next, face: one.face, from: a }
+    t.halves[r] = Half { next: one.prev, prev: two.next, face: two.face, from: b }
+    t.halves[en] = Half { next: e.to_u32(), prev: two.prev, face: one.face, from: two.from }
+    t.halves[tp] = Half { next: one.next, prev: e.to_u32(), face: one.face, from: b }
+    t.halves[tn] = Half { next: r.to_u32(), prev: one.prev, face: two.face, from: one.from }
+    t.halves[ep] = Half { next: two.next, prev: r.to_u32(), face: two.face, from: a }
+    t.outs[one.from.to_u64()] = two.next
+    t.outs[two.from.to_u64()] = one.next
+    t.faces[one.face.to_u64()] = e.to_u32()
+    t.faces[two.face.to_u64()] = r.to_u32()
+}
+
+// 消す辺と面。繋ぎ直した後でまとめて消す。
+priv struct Waste { edges: Vec<u64>, faces: Vec<u64> }
+
+// 凸包の上の頂点を、並んだ辺 strip から切り離す。
+priv fn cut_off(mut t: Triangulation, strip: [u64]) -> Waste {
+    let w = Waste { edges: [], faces: [] }
+    for edge in strip {
+        w.edges.push(t.prev(edge) / 2)
+        if t.face(edge) != OUTER { w.faces.push(t.face(edge)) }
+        let (from, before) = (t.from(edge), t.prev(t.ccw(edge)))
+        t.link(before, edge)
+        t.halves[edge].face = 0
+        t.faces[OUTER] = edge.to_u32()
+        t.leave(from, edge)
+    }
+    w
+}
+
+// 頂点 v を囲む辺の輪の中を、扇形の三角形で埋める。輪は時計回りに並ぶ。足した辺を work に入れる。
+priv fn fill_hole(mut t: Triangulation, mut ring: Vec<u64>, v: u64, mut work: Vec<u64>) -> Waste {
+    let w = Waste { edges: [], faces: [] }
+    let first = t.outs[v].to_u64()
+    let e = first
+    loop {
+        w.edges.push(e / 2)
+        if t.face(e) != OUTER { w.faces.push(t.face(e)) }
+        e = t.ccw(e)
+        if e == first { break }
+    }
+    let inner = ring[ring.len() - 1]
+    let hub = t.from(inner)
+    let left = ring.len() - 1
+    while left > 2 {
+        left -= 1
+        let outer = ring[left]
+        let (from, to) = (t.from(outer), t.to(outer))
+        let e = t.halves.len()
+        let f = t.add_face(e)
+        // 逆向きの辺の残りは、次の三角形か最後の三角形で決まる。
+        t.add_edge(half(inner, outer, f, to), half(0, 0, 0, hub))
+        t.halves[outer] = half(e, inner, f, from)
+        t.halves[inner] = half(outer, e, f, t.from(inner))
+        t.leave(from, outer)
+        work.push(e / 2)
+        inner = e + 1
+    }
+    let (after, before) = (ring[1], ring[0])
+    let f = t.add_face(inner)
+    t.halves[inner] = half(after, before, f, t.from(inner))
+    t.halves[before] = half(inner, after, f, t.from(before))
+    t.halves[after] = half(before, inner, f, t.from(after))
+    t.leave(t.from(before), before)
+    t.leave(t.from(after), after)
+    t.leave(hub, inner)
+    w
+}
+
+priv fn clean(mut t: Triangulation, move w: Waste) {
+    let Waste { edges, faces } = move w
+    edges.sort_unstable()
+    faces.sort_unstable()
+    while (try edges.pop()) is .Ok(e) { t.drop_edge(e) }
+    while (try faces.pop()) is .Ok(f) { t.drop_face(f) }
+}
+
+// 最後の辺を、空いた番号へ移す。
+priv fn Triangulation.drop_edge(mut t: Triangulation, edge: u64) {
+    let last = t.fixed.len() - 1
+    let (back, front) = (t.halves[2 * last + 1], t.halves[2 * last])
+    let kept = t.fixed[last]
+    t.halves.truncate(2 * last)
+    t.fixed.truncate(last)
+    if edge == last { return }
+    t.halves[2 * edge] = front
+    t.halves[2 * edge + 1] = back
+    t.fixed[edge] = kept
+    for e in [2 * edge + 1, 2 * edge] {
+        let h = t.halves[e]
+        let (next, prev) = (h.next.to_u64(), h.prev.to_u64())
+        if next / 2 == last { next = 2 * edge + next % 2 }
+        if prev / 2 == last { prev = 2 * edge + prev % 2 }
+        t.halves[prev].next = e.to_u32()
+        t.halves[next].prev = e.to_u32()
+        t.outs[h.from.to_u64()] = e.to_u32()
+        t.faces[h.face.to_u64()] = e.to_u32()
+    }
+}
+priv fn Triangulation.drop_face(mut t: Triangulation, face: u64) {
+    let last = t.faces.len() - 1
+    let a = t.faces[last]
+    t.faces.truncate(last)
+    if face == last { return }
+    t.faces[face] = a
+    let e = a.to_u64()
+    for _ in 0..3 {
+        t.halves[e].face = face.to_u32()
+        e = t.next(e)
+    }
+}
+priv fn drop_vertex(mut t: Triangulation, v: u64) {
+    let last = t.spots.len() - 1
+    let (at, out) = (t.spots[last], t.outs[last])
+    t.spots.truncate(last)
+    t.outs.truncate(last)
+    if v == last { return }
+    t.spots[v] = at
+    t.outs[v] = out
+    if out == NONE { return }
+    let e = out.to_u64()
+    loop {
+        t.halves[e].from = v.to_u32()
+        e = t.ccw(e)
+        if e == out.to_u64() { return }
+    }
+}
+
+// 三角形が 1 つもないときの削除。
+priv fn remove_flat(mut t: Triangulation, v: u64) {
+    if t.spots.len() <= 2 {
+        t.halves.truncate(0)
+        t.fixed.truncate(0)
+        t.faces[OUTER] = NONE
+        for out in mut t.outs { out = NONE }
+        drop_vertex(mut t, v)
+        return
+    }
+    let one = t.outs[v].to_u64()
+    let two = t.ccw(one)
+    if one == two {
+        // 端の頂点。
+        let (near, after) = (t.to(one), t.next(one))
+        t.link(after ^ 1, after)
+        t.leave(near, after)
+        t.faces[OUTER] = after.to_u32()
+        t.drop_edge(one / 2)
+        drop_vertex(mut t, v)
+        return
+    }
+    let back = one ^ 1
+    let (after, far, before) = (t.next(two), t.to(two), t.prev(two ^ 1))
+    if after == two ^ 1 {
+        t.link(back, one)
+    } else {
+        t.link(back, after)
+        t.link(before, one)
+    }
+    t.leave(far, one)
+    t.halves[one].from = far.to_u32()
+    t.faces[OUTER] = back.to_u32()
+    drop_vertex(mut t, v)
+    t.drop_edge(two / 2)
+}

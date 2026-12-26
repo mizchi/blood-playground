@@ -1,0 +1,191 @@
+namespace delaunay
+
+/// How much the value at a vertex counts.
+@derive(Copy)
+pub struct Weight { vertex: u64, share: f64 }
+
+/// Reads values between the vertices, given one for every vertex. Keep one and use it for many points: it remembers where the last point was and holds the memory that it needs.
+pub struct Sampler {
+    priv near: u64,
+    priv weights: Vec<Weight>,
+    priv ways: Vec<u64>,
+    // 点を足すとしたら隣になる頂点から出る、周りの辺。
+    priv rim: Vec<u64>,
+    priv cell: Vec<[f64; 2]>,
+}
+pub fn Sampler.new() -> Sampler { Sampler { near: u64.MAX, weights: [], ways: [], rim: [], cell: [] } }
+
+// 前の点に一番近かった頂点から探す。
+priv fn Sampler.place(mut s: Sampler, t: Triangulation, at: [f64; 2]) -> Place {
+    if t.is_flat() { return t.locate(at) }
+    s.near = walk(t, if t.layered || s.near >= t.len() { hint(t, at) } else { s.near }, at)
+    if seek(t, at, s.near) is .On(place) { place } else { .Nowhere }
+}
+
+/// The value at `at` on the flat triangle it lies in. `None` outside the hull.
+pub fn Sampler.linear(mut s: Sampler, t: Triangulation, values: [f64], at: [f64; 2]) -> Option<f64> requires values.len() == t.len() {
+    s.linear_weights(t, at)
+    s.sum(values)
+}
+/// The value at `at` by natural neighbour interpolation: smooth everywhere but at the vertices. Outside the hull it is `None`. The triangulation must have no kept edges.
+pub fn Sampler.natural(mut s: Sampler, t: Triangulation, values: [f64], at: [f64; 2]) -> Option<f64> requires values.len() == t.len() && t.kept_count() == 0 {
+    s.natural_weights(t, at)
+    s.sum(values)
+}
+priv fn Sampler.sum(s: Sampler, values: [f64]) -> Option<f64> {
+    if s.weights.is_empty() { return .None }
+    let sum = 0.0f64
+    for w in s.weights { sum += values[w.vertex] * w.share }
+    .Some(sum)
+}
+
+/// As `natural`, but smooth at the vertices too. `slopes` has the slope along x and y at every vertex, from `Triangulation.slopes` or your own. A larger `flatness` makes the surface flatter around the vertices; 0.5 or 1.0 are good values.
+pub fn Sampler.smooth(mut s: Sampler, t: Triangulation, values: [f64], slopes: [[f64; 2]], at: [f64; 2], flatness: f64 = 0.5) -> Option<f64> requires values.len() == t.len() && slopes.len() == t.len() && t.kept_count() == 0 {
+    s.natural_weights(t, at)
+    if s.weights.is_empty() { return .None }
+    // natural の答えと、傾きから延ばした答えを、隣の頂点までの遠さで混ぜる。
+    let (plain, bent, total, alpha, beta) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    for w in s.weights {
+        let (p, value, slope) = (t.spots[w.vertex], values[w.vertex], slopes[w.vertex])
+        let (x, y) = (at[0] - p[0], at[1] - p[1])
+        let far = x * x + y * y
+        if far == 0.0 { return .Some(value) }
+        let part = w.share / far.pow(flatness)
+        alpha += part * far
+        beta += w.share * far
+        total += part
+        bent += (value + (x * slope[0] + y * slope[1])) * part
+        plain += value * w.share
+    }
+    alpha /= total
+    bent /= total
+    .Some((alpha * plain + beta * bent) / (alpha + beta))
+}
+
+/// The vertices of the triangle or edge that `at` lies on, with the share of each. The shares add up to 1. Empty outside the hull.
+pub fn Sampler.linear_weights(mut s: Sampler, t: Triangulation, at: [f64; 2]) -> [Weight] from { s } {
+    s.weights.truncate(0)
+    match s.place(t, at) {
+        .Vertex(v) => s.weights.push(Weight { vertex: v, share: 1.0 }),
+        .Edge(e) => s.halves_of(t, t.from(e), t.to(e), at),
+        .Face(f) => {
+            let v = t.corners(f)
+            let (a, b, c) = (t.spots[v[0]], t.spots[v[1]], t.spots[v[2]])
+            let turn = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+            let one = ((b[1] - c[1]) * (at[0] - c[0]) + (c[0] - b[0]) * (at[1] - c[1])) / turn
+            let two = ((c[1] - a[1]) * (at[0] - c[0]) + (a[0] - c[0]) * (at[1] - c[1])) / turn
+            s.weights.push(Weight { vertex: v[0], share: one })
+            s.weights.push(Weight { vertex: v[1], share: two })
+            s.weights.push(Weight { vertex: v[2], share: 1.0 - one - two })
+        },
+        _ => {},
+    }
+    s.weights.view_of()
+}
+// 線分の上の点。
+priv fn Sampler.halves_of(mut s: Sampler, t: Triangulation, a: u64, b: u64, at: [f64; 2]) {
+    let share = share(shadow(t.spots[a], t.spots[b], at))
+    s.weights.push(Weight { vertex: a, share: 1.0 - share })
+    s.weights.push(Weight { vertex: b, share })
+}
+
+/// The vertices that would be next to a new vertex at `at`, with the share of the new Voronoi cell that each would lose. The shares add up to 1. Empty outside the hull. The triangulation must have no kept edges.
+pub fn Sampler.natural_weights(mut s: Sampler, t: Triangulation, at: [f64; 2]) -> [Weight] from { s } requires t.kept_count() == 0 {
+    s.weights.truncate(0)
+    s.rim.truncate(0)
+    match s.place(t, at) {
+        .Vertex(v) => s.weights.push(Weight { vertex: v, share: 1.0 }),
+        .Edge(e) => {
+            if t.is_on_hull(e) {
+                s.halves_of(t, t.from(e), t.to(e), at)
+            } else {
+                s.spread(t, e, at)
+                s.spread(t, e ^ 1, at)
+                s.rim.reverse()
+                s.share_cell(t, at)
+            }
+        },
+        .Face(f) => {
+            let sides = t.sides(f)
+            for k in 0..3 { s.spread(t, sides[2 - k] ^ 1, at) }
+            s.rim.reverse()
+            s.share_cell(t, at)
+        },
+        _ => {},
+    }
+    s.weights.view_of()
+}
+
+// 点を足すと消える辺を越えて進み、残る辺を集める。
+priv fn Sampler.spread(mut s: Sampler, t: Triangulation, edge: u64, at: [f64; 2]) {
+    s.ways.truncate(0)
+    s.ways.push(edge)
+    while (try s.ways.pop()) is .Ok(e) {
+        if t.face(e) != OUTER {
+            let (next, prev) = (t.next(e), t.prev(e))
+            if in_circle(t.spots[t.from(prev)], t.spots[t.from(e)], t.spots[t.to(e)], at) {
+                s.ways.push(next ^ 1)
+                s.ways.push(prev ^ 1)
+                continue
+            }
+        }
+        s.rim.push(e ^ 1)
+    }
+}
+
+// 隣の頂点ごとに、足したときのセルと今のセルが重なる広さを求める。重なりは凸な多角形で、角は三角形の外接円の中心にある。
+priv fn Sampler.share_cell(mut s: Sampler, t: Triangulation, at: [f64; 2]) {
+    let zero = [0.0f64, 0.0]
+    s.cell.truncate(0)
+    for e in s.rim { s.cell.push(circle_of(less(t.spots[t.to(e)], at), less(t.spots[t.from(e)], at), zero).center) }
+    let (total, n) = (0.0f64, s.rim.len())
+    let (e, last) = (s.rim[n - 1], s.cell[n - 1])
+    for k in 0..n {
+        let (stop, first) = (s.rim[k], s.cell[k])
+        // 桁落ちを避けるため、足す分と引く分を別に数える。
+        let (plus, minus) = (first[0] * last[1], first[1] * last[0])
+        loop {
+            let v = t.corners(t.face(e))
+            let now = circle_of(less(t.spots[v[0]], at), less(t.spots[v[1]], at), less(t.spots[v[2]], at)).center
+            plus += last[0] * now[1]
+            minus += last[1] * now[0]
+            e = t.next(e) ^ 1
+            last = now
+            if e == stop ^ 1 { break }
+        }
+        let area = plus + last[0] * first[1] - (minus + last[1] * first[0])
+        total += area
+        s.weights.push(Weight { vertex: t.from(stop), share: area })
+        last = first
+        e = stop
+    }
+    for w in mut s.weights { w.share /= total }
+}
+@inline(always)
+priv fn less(a: [f64; 2], b: [f64; 2]) -> [f64; 2] { [a[0] - b[0], a[1] - b[1]] }
+
+/// The slope at every vertex along x and y, estimated from the values at its neighbours.
+pub fn Triangulation.slopes(t: Triangulation, values: [f64]) -> Vec<[f64; 2]> requires values.len() == t.len() { [t.slope(values, v) for v in 0..t.len()] }
+/// The slope at one vertex along x and y, estimated from the values at its neighbours.
+pub fn Triangulation.slope(t: Triangulation, values: [f64], vertex: u64) -> [f64; 2] requires values.len() == t.len() {
+    if t.outs[vertex] == NONE { return [0.0, 0.0] }
+    let (p, value) = (t.spots[vertex], values[vertex])
+    let (x, y, z) = (0.0f64, 0.0f64, 0.0f64)
+    let first = t.outs[vertex].to_u64()
+    let e = first
+    loop {
+        let after = t.ccw(e)
+        let (a, b) = (less(t.spots[t.to(e)], p), less(t.spots[t.to(after)], p))
+        let (c, d) = (values[t.to(e)] - value, values[t.to(after)] - value)
+        let up = a[0] * b[1] - a[1] * b[0]
+        // 上を向いた面だけ、広さの重みで足す。
+        if up > 0.0 {
+            x += a[1] * d - c * b[1]
+            y += c * b[0] - a[0] * d
+            z += up
+        }
+        e = after
+        if e == first { break }
+    }
+    if z == 0.0 { [0.0, 0.0] } else { [-x / z, -y / z] }
+}
