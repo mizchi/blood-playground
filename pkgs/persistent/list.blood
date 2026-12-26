@@ -1,0 +1,759 @@
+namespace persistent
+
+priv const LEAF: u64 = 64
+priv const FORK: u64 = 32
+priv const FORK_BITS: u64 = 5
+priv const LEAF_BITS: u64 = 6
+priv const LEAF_MIN: u64 = 32
+priv const FORK_MIN: u64 = 16
+
+/// A list that is quick at both ends, in the middle, and at cutting and joining.
+pub struct List<T> { priv nodes: Nodes<T>, priv now: Shape, priv saved: Saved<Shape> }
+
+/// A list as it was in one of its versions, or as it is now.
+pub struct ListAt<T> { priv nodes: view Nodes<T>, priv shape: Shape }
+
+priv struct Nodes<T> { leaves: Pool<Vec<T>>, forks: Pool<Fork> }
+
+// 両端の葉は木の外に置く。端の出し入れでは木に触らない。
+// head は逆順に持つので、先頭に足すのも Vec の末尾に足すだけで済む。
+@derive(Copy)
+priv struct Shape {
+    len: u64 = 0, heads: u64 = 0, tails: u64 = 0,
+    head: u32 = NONE, tail: u32 = NONE, root: u32 = NONE, height: u32 = 0,
+}
+
+// 部分木は、根の番号と高さ。高さ 0 は葉で、root が NONE なら空。
+// 根の他は、どの節も半分以上が埋まっている。
+@derive(Copy)
+priv struct Fork { n: u64, kids: [u32; 32], ends: [u32; 33] }
+
+priv const BARE: Fork = Fork { n: 0, kids: [NONE; 32], ends: [0; 33] }
+
+pub fn List.new<T>() -> List<T> { List { nodes: Nodes { leaves: new_pool(), forks: new_pool() }, now: Shape {}, saved: no_versions() } }
+
+pub fn List.from_vec<T: Clone + Storable>(move items: Vec<T>) -> List<T> {
+    let l: List<T> = List.new()
+    for x in move items { l.push(x) }
+    l
+}
+
+pub fn List.len<T>(l: List<T>) -> u64 { l.now.len }
+pub fn List.is_empty<T>(l: List<T>) -> bool { l.now.len == 0 }
+
+@inline
+pub fn List.now<T>(l: List<T>) -> ListAt<T> from { l } { ListAt { nodes: l.nodes, shape: l.now } }
+
+pub fn List.save<T>(mut l: List<T>) -> Version { l.nodes.share_all(l.now); add_version(mut l.saved, l.now) }
+pub fn List.at<T>(l: List<T>, version: Version) -> ListAt<T> from { l } fails { NotFound } { ListAt { nodes: l.nodes, shape: find_version(l.saved, version)? } }
+pub fn List.restore<T>(mut l: List<T>, version: Version) fails { NotFound } {
+    let shape = find_version(l.saved, version)?
+    l.nodes.share_all(shape)
+    l.nodes.drop_all(l.now)
+    l.now = shape
+}
+pub fn List.forget<T>(mut l: List<T>, version: Version) -> bool {
+    let .Some(shape) = remove_version(mut l.saved, version) else { return false }
+    l.nodes.drop_all(shape)
+    true
+}
+
+pub fn ListAt.len<T>(l: ListAt<T>) -> u64 { l.shape.len }
+pub fn ListAt.is_empty<T>(l: ListAt<T>) -> bool { l.shape.len == 0 }
+
+@inline
+pub fn List.get_view<T>(l: List<T>, i: u64) -> Option<view T> from { l } { find(l.nodes, l.now, i) }
+@inline
+pub fn ListAt.get_view<T>(l: ListAt<T>, i: u64) -> Option<view T> from { l } { find(l.nodes, l.shape, i) }
+pub fn List.first<T>(l: List<T>) -> Option<view T> from { l } { find(l.nodes, l.now, 0) }
+pub fn ListAt.first<T>(l: ListAt<T>) -> Option<view T> from { l } { find(l.nodes, l.shape, 0) }
+pub fn List.last<T>(l: List<T>) -> Option<view T> from { l } { find(l.nodes, l.now, before(l.now.len)) }
+pub fn ListAt.last<T>(l: ListAt<T>) -> Option<view T> from { l } { find(l.nodes, l.shape, before(l.shape.len)) }
+
+// 空なら、どの長さでも範囲の外になる番号。
+priv fn before(n: u64) -> u64 { if n == 0 { 0 } else { n - 1 } }
+
+/// Calls `f` with every item in order.
+@inline
+pub fn List.for_each<T>(l: List<T>, f: |T| -> ()) { each(l.nodes, l.now) { x => f(x) } }
+@inline
+pub fn ListAt.for_each<T>(l: ListAt<T>, f: |T| -> ()) { each(l.nodes, l.shape) { x => f(x) } }
+
+@inline
+priv fn each<T>(nodes: Nodes<T>, s: Shape, f: |T| -> ()) {
+    let leaves = nodes.leaves_of(s)
+    for i in 0..leaves.len() {
+        let items = nodes.leaves.nodes[leaves[i].to_u64()].view_of()
+        let turned = i == 0 && s.heads > 0
+        for k in 0..items.len() { f(items[if turned { items.len() - 1 - k } else { k }]) }
+    }
+}
+
+pub fn List.to_vec<T: Clone>(l: List<T>) -> Vec<T> { let out: Vec<T> = Vec.with_capacity(l.now.len); copy_items(l.nodes, l.now, mut out); out }
+pub fn ListAt.to_vec<T: Clone>(l: ListAt<T>) -> Vec<T> { let out: Vec<T> = Vec.with_capacity(l.shape.len); copy_items(l.nodes, l.shape, mut out); out }
+
+priv fn copy_items<T: Clone>(nodes: Nodes<T>, s: Shape, mut out: Vec<T>) {
+    let leaves = nodes.leaves_of(s)
+    for i in 0..leaves.len() {
+        out.append_cloned(nodes.leaves.nodes[leaves[i].to_u64()])
+        if i == 0 && s.heads > 0 { out.reverse() }
+    }
+}
+
+pub fn List.index_of<T: Eq>(l: List<T>, x: T) -> Option<u64> { index_of(l.nodes, l.now, x) }
+pub fn ListAt.index_of<T: Eq>(l: ListAt<T>, x: T) -> Option<u64> { index_of(l.nodes, l.shape, x) }
+pub fn List.contains<T: Eq>(l: List<T>, x: T) -> bool { index_of(l.nodes, l.now, x) is .Some(_) }
+pub fn ListAt.contains<T: Eq>(l: ListAt<T>, x: T) -> bool { index_of(l.nodes, l.shape, x) is .Some(_) }
+
+priv fn index_of<T: Eq>(nodes: Nodes<T>, s: Shape, x: T) -> Option<u64> {
+    let start = 0u64
+    let leaves = nodes.leaves_of(s)
+    for i in 0..leaves.len() {
+        let items = nodes.leaves.nodes[leaves[i].to_u64()].view_of()
+        let turned = i == 0 && s.heads > 0
+        for k in 0..items.len() { if items[if turned { items.len() - 1 - k } else { k }] == x { return .Some(start + k) } }
+        start += items.len()
+    }
+    .None
+}
+
+/// Where `x` is in a sorted list, or in `.Err` where it would go.
+pub fn List.binary_search<T: Ord>(l: List<T>, x: T) -> Result<u64, u64> { search(l.nodes, l.now) { y => y.cmp(x) } }
+pub fn ListAt.binary_search<T: Ord>(l: ListAt<T>, x: T) -> Result<u64, u64> { search(l.nodes, l.shape) { y => y.cmp(x) } }
+/// The same with an order of your own: `f` compares an item with what is looked for.
+@inline
+pub fn List.binary_search_by<T>(l: List<T>, f: |T| -> Ordering) -> Result<u64, u64> { search(l.nodes, l.now) { x => f(x) } }
+@inline
+pub fn ListAt.binary_search_by<T>(l: ListAt<T>, f: |T| -> Ordering) -> Result<u64, u64> { search(l.nodes, l.shape) { x => f(x) } }
+
+@inline
+priv fn search<T>(nodes: Nodes<T>, s: Shape, f: |T| -> Ordering) -> Result<u64, u64> {
+    let (from, to) = (0u64, s.len)
+    while from < to {
+        let mid = (from + to) / 2
+        let (leaf, at) = nodes.place(s, mid)
+        match f(nodes.leaves.nodes[leaf.to_u64()][at]) {
+            .Equal => { return .Ok(mid) }
+            .Less => { from = mid + 1 }
+            .Greater => { to = mid }
+        }
+    }
+    .Err(from)
+}
+
+impl<T: Eq> Eq for ListAt<T> {
+    fn eq(a: ListAt<T>, b: ListAt<T>) -> bool {
+        if a.shape.len != b.shape.len { return false }
+        for i in 0..a.shape.len {
+            let ((l, at), (r, to)) = (a.nodes.place(a.shape, i), b.nodes.place(b.shape, i))
+            if a.nodes.leaves.nodes[l.to_u64()][at] != b.nodes.leaves.nodes[r.to_u64()][to] { return false }
+        }
+        true
+    }
+}
+impl<T: Eq> Eq for List<T> { fn eq(a: List<T>, b: List<T>) -> bool { a.now() == b.now() } }
+
+// 先頭からの葉の番号。heads があれば、最初の葉だけは逆順に並んでいる。
+priv fn Nodes.leaves_of<T>(nodes: Nodes<T>, s: Shape) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if s.heads > 0 { out.push(s.head) }
+    if s.root != NONE { nodes.add_leaves(s.root, s.height, mut out) }
+    if s.tails > 0 { out.push(s.tail) }
+    out
+}
+
+priv fn Nodes.add_leaves<T>(nodes: Nodes<T>, node: u32, h: u32, mut out: Vec<u32>) {
+    if h == 0 { out.push(node); return }
+    for k in 0..nodes.forks.nodes[node.to_u64()].n { nodes.add_leaves(nodes.forks.nodes[node.to_u64()].kids[k], h - 1, mut out) }
+}
+
+@inline
+priv fn find<T>(nodes: Nodes<T>, s: Shape, i: u64) -> Option<view T> from { nodes } {
+    if i >= s.len { return .None }
+    let (leaf, at) = nodes.place(s, i)
+    .Some(nodes.leaves.nodes[leaf.to_u64()][at])
+}
+
+// i 番目のある葉と、その中の番号。
+@inline
+priv fn Nodes.place<T>(nodes: Nodes<T>, s: Shape, i: u64) -> (u32, u64) {
+    if i < s.heads { return (s.head, s.heads - 1 - i) }
+    let at = i - s.heads
+    let size = s.len - s.heads - s.tails
+    if at >= size { return (s.tail, at - size) }
+    let (node, h) = (s.root, s.height)
+    while h > 0 {
+        // 節を変数に取ると、268 バイトを写してしまう。
+        let (kid, rest) = nodes.forks.nodes[node.to_u64()].step(at, h)
+        node = kid
+        at = rest
+        h -= 1
+    }
+    (node, at)
+}
+
+// 位置 at を含む子。葉がどれも満杯なら、位置を割るだけで当たる。
+// 外れたら、終わりが at 以下の子の数を 32 個まとめて数える。
+@inline(always)
+priv fn Fork.kid_of(f: Fork, at: u64, h: u32) -> u64 {
+    let k = at >> (LEAF_BITS + FORK_BITS * (h.to_u64() - 1))
+    if f.ends[k + 1].to_u64() > at { return k }
+    let x = std.simd.u32x8.splat(at.to_u32())
+    let ends = f.ends[..]
+    let low = (std.simd.u32x8.load_slice(ends, 1) <= x).bitmask() | (std.simd.u32x8.load_slice(ends, 9) <= x).bitmask() << 8
+    let high = (std.simd.u32x8.load_slice(ends, 17) <= x).bitmask() | (std.simd.u32x8.load_slice(ends, 25) <= x).bitmask() << 8
+    ((low.to_u64() | high.to_u64() << 16) ^ 0xffff_ffff_ffff_ffff).trailing_zeros()
+}
+
+@inline
+priv fn Fork.step(f: Fork, at: u64, h: u32) -> (u32, u64) { let k = f.kid_of(at, h); (f.kids[k], at - f.ends[k].to_u64()) }
+
+pub fn List.push<T: Clone + Storable>(mut l: List<T>, move x: T) { push_back(mut l.nodes, mut l.now, move x) }
+pub fn List.push_front<T: Clone + Storable>(mut l: List<T>, move x: T) { push_front(mut l.nodes, mut l.now, move x) }
+
+@inline
+priv fn push_back<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape, move x: T) {
+    if s.tails == LEAF { nodes.stow_tail(mut s) }
+    if s.tail == NONE { s.tail = new_leaf(mut nodes.leaves, LEAF) } else { s.tail = own_leaf(mut nodes.leaves, s.tail, LEAF) }
+    nodes.leaves.nodes[s.tail.to_u64()].push(move x)
+    s.tails += 1
+    s.len += 1
+}
+
+@inline
+priv fn push_front<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape, move x: T) {
+    if s.heads == LEAF { nodes.stow_head(mut s) }
+    if s.head == NONE { s.head = new_leaf(mut nodes.leaves, LEAF) } else { s.head = own_leaf(mut nodes.leaves, s.head, LEAF) }
+    nodes.leaves.nodes[s.head.to_u64()].push(move x)
+    s.heads += 1
+    s.len += 1
+}
+
+// 端の葉を木に入れる。
+priv fn Nodes.stow_tail<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape) {
+    if s.tails == 0 { return }
+    let (root, height) = nodes.join(s.root, s.height, s.tail, 0)
+    s.root = root
+    s.height = height
+    s.tail = NONE
+    s.tails = 0
+}
+
+priv fn Nodes.stow_head<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape) {
+    if s.heads == 0 { return }
+    let head = own_leaf(mut nodes.leaves, s.head, LEAF)
+    nodes.leaves.nodes[head.to_u64()].reverse()
+    let (root, height) = nodes.join(head, 0, s.root, s.height)
+    s.root = root
+    s.height = height
+    s.head = NONE
+    s.heads = 0
+}
+
+priv fn Nodes.share_all<T>(mut nodes: Nodes<T>, s: Shape) {
+    share(mut nodes.leaves, s.head)
+    share(mut nodes.leaves, s.tail)
+    if s.height == 0 { share(mut nodes.leaves, s.root) } else { share(mut nodes.forks, s.root) }
+}
+
+priv fn Nodes.drop_all<T>(mut nodes: Nodes<T>, s: Shape) {
+    drop_leaf(mut nodes.leaves, s.head)
+    drop_leaf(mut nodes.leaves, s.tail)
+    nodes.drop_tree(s.root, s.height)
+}
+
+priv fn Nodes.drop_tree<T>(mut nodes: Nodes<T>, node: u32, h: u32) {
+    if h == 0 { drop_leaf(mut nodes.leaves, node); return }
+    if !unshare(mut nodes.forks, node) { return }
+    for k in 0..nodes.forks.nodes[node.to_u64()].n { nodes.drop_tree(nodes.forks.nodes[node.to_u64()].kids[k], h - 1) }
+    nodes.forks.free.push(node)
+}
+
+@inline
+priv fn Nodes.size<T>(nodes: Nodes<T>, node: u32, h: u32) -> u64 {
+    if h == 0 { return nodes.leaves.nodes[node.to_u64()].len() }
+    nodes.forks.nodes[node.to_u64()].total()
+}
+
+priv fn Fork.total(f: Fork) -> u64 { f.ends[f.n].to_u64() }
+
+priv fn Nodes.is_thin<T>(nodes: Nodes<T>, node: u32, h: u32) -> bool {
+    if h == 0 { nodes.leaves.nodes[node.to_u64()].len() < LEAF_MIN } else { nodes.forks.nodes[node.to_u64()].n < FORK_MIN }
+}
+
+priv fn Nodes.share_node<T>(mut nodes: Nodes<T>, node: u32, h: u32) {
+    if h == 0 { share(mut nodes.leaves, node) } else { share(mut nodes.forks, node) }
+}
+
+// 書き換えてよい節の番号。分岐を写すと、子を指すものが 1 つずつ増える。
+priv fn Nodes.own<T: Clone + Storable>(mut nodes: Nodes<T>, node: u32, h: u32) -> u32 {
+    if h == 0 { return own_leaf(mut nodes.leaves, node, LEAF) }
+    if !is_shared(nodes.forks, node) { return node }
+    let f = nodes.forks.nodes[node.to_u64()]
+    nodes.forks.refs[node.to_u64()] -= 1
+    for k in 0..f.n { nodes.share_node(f.kids[k], h - 1) }
+    put_node(mut nodes.forks, f)
+}
+
+// 分岐をほどき、子を指すものとしての役目を引き取る。
+priv fn Nodes.open<T>(mut nodes: Nodes<T>, node: u32, h: u32) -> Fork {
+    let f = nodes.forks.nodes[node.to_u64()]
+    if unshare(mut nodes.forks, node) { nodes.forks.free.push(node) } else { for k in 0..f.n { nodes.share_node(f.kids[k], h - 1) } }
+    f
+}
+
+// k 番目の子を a に替え、b があればその後ろに入れる。あふれたら後ろの半分を返す。
+@overflow(wrap)
+priv fn Fork.put(mut f: Fork, k: u64, a: u32, a_size: u64, b: u32, b_size: u64) -> Option<Fork> {
+    if b != NONE && f.n == FORK {
+        let right = f.cut(FORK / 2)
+        let _ = if k < f.n { f.put(k, a, a_size, b, b_size) } else { right.put(k - f.n, a, a_size, b, b_size) }
+        return .Some(right)
+    }
+    let more = f.ends[k] + (a_size + b_size).to_u32() - f.ends[k + 1]
+    if b == NONE {
+        if more != 0 { for j in k + 1..f.n + 1 { f.ends[j] += more } }
+    } else {
+        let j = f.n
+        while j > k + 1 { f.kids[j] = f.kids[j - 1]; f.ends[j + 1] = f.ends[j] + more; j -= 1 }
+        f.kids[k + 1] = b
+        f.ends[k + 1] = f.ends[k] + a_size.to_u32()
+        f.ends[k + 2] = f.ends[k + 1] + b_size.to_u32()
+        f.n += 1
+    }
+    f.kids[k] = a
+    .None
+}
+
+// at 番目から後ろを切り離す。
+@overflow(wrap)
+priv fn Fork.cut(mut f: Fork, at: u64) -> Fork {
+    let right = BARE
+    right.n = f.n - at
+    for j in 0..right.n { right.kids[j] = f.kids[at + j]; right.ends[j + 1] = f.ends[at + j + 1] - f.ends[at] }
+    f.n = at
+    right
+}
+
+@overflow(wrap)
+priv fn Fork.take_out(mut f: Fork, k: u64) {
+    let size = f.ends[k + 1] - f.ends[k]
+    for j in k + 1..f.n { f.kids[j - 1] = f.kids[j]; f.ends[j] = f.ends[j + 1] - size }
+    f.n -= 1
+}
+
+@overflow(wrap)
+priv fn Fork.append(mut f: Fork, more: Fork) {
+    for j in 0..more.n { f.kids[f.n + j] = more.kids[j]; f.ends[f.n + j + 1] = f.ends[f.n] + more.ends[j + 1] }
+    f.n += more.n
+}
+
+priv fn Nodes.pair<T>(mut nodes: Nodes<T>, a: u32, b: u32, h: u32) -> u32 {
+    let f = BARE
+    f.n = 2
+    f.kids[0] = a
+    f.kids[1] = b
+    f.ends[1] = nodes.size(a, h).to_u32()
+    f.ends[2] = f.ends[1] + nodes.size(b, h).to_u32()
+    put_node(mut nodes.forks, f)
+}
+
+// 木を 2 本つなぐ。どちらの節も引き取る。
+priv fn Nodes.join<T: Clone + Storable>(mut nodes: Nodes<T>, l: u32, lh: u32, r: u32, rh: u32) -> (u32, u32) {
+    if l == NONE { return (r, rh) }
+    if r == NONE { return (l, lh) }
+    let (a, b) = if lh == rh { nodes.meet(l, r, lh) } else if lh > rh { nodes.add_last(l, lh, r, rh) } else { nodes.add_first(r, rh, l, lh) }
+    let h = std.num.max(lh, rh)
+    if b == NONE { (a, h) } else { (nodes.pair(a, b, h), h + 1) }
+}
+
+// 同じ高さで隣り合う 2 つの節を、どちらも半分以上が埋まるようにする。1 つに収まれば 2 つ目は NONE。
+priv fn Nodes.meet<T: Clone + Storable>(mut nodes: Nodes<T>, l: u32, r: u32, h: u32) -> (u32, u32) {
+    if !nodes.is_thin(l, h) && !nodes.is_thin(r, h) { return (l, r) }
+    let (l, r) = (nodes.own(l, h), nodes.own(r, h))
+    if h > 0 {
+        let f = nodes.forks.nodes[l.to_u64()]
+        let g = nodes.forks.nodes[r.to_u64()]
+        let n = f.n + g.n
+        if n <= FORK {
+            f.append(g)
+            nodes.forks.nodes[l.to_u64()] = f
+            nodes.forks.refs[r.to_u64()] = 0
+            nodes.forks.free.push(r)
+            return (l, NONE)
+        }
+        if f.n > n / 2 { let more = f.cut(n / 2); more.append(g); g = more } else { let more = g.cut(n / 2 - f.n); f.append(g); g = more }
+        nodes.forks.nodes[l.to_u64()] = f
+        nodes.forks.nodes[r.to_u64()] = g
+        return (l, r)
+    }
+    let more = std.mem.take(mut nodes.leaves.nodes[r.to_u64()])
+    let n = nodes.leaves.nodes[l.to_u64()].len() + more.len()
+    more.reverse()
+    if n <= LEAF {
+        while more.try_pop() is .Some(x) { nodes.leaves.nodes[l.to_u64()].push(x) }
+        nodes.leaves.nodes[r.to_u64()] = move more
+        nodes.leaves.refs[r.to_u64()] = 0
+        nodes.leaves.free.push(r)
+        return (l, NONE)
+    }
+    while nodes.leaves.nodes[l.to_u64()].len() < n / 2 { if more.try_pop() is .Some(x) { nodes.leaves.nodes[l.to_u64()].push(x) } }
+    while more.len() < n - n / 2 { if nodes.leaves.nodes[l.to_u64()].try_pop() is .Some(x) { more.push(x) } }
+    more.reverse()
+    nodes.leaves.nodes[r.to_u64()] = move more
+    (l, r)
+}
+
+priv fn Nodes.put_kids<T>(mut nodes: Nodes<T>, node: u32, h: u32, k: u64, a: u32, b: u32) -> u32 {
+    let (a_size, b_size) = (nodes.size(a, h - 1), if b == NONE { 0 } else { nodes.size(b, h - 1) })
+    match nodes.forks.nodes[node.to_u64()].put(k, a, a_size, b, b_size) {
+        .Some(right) => put_node(mut nodes.forks, right)
+        .None => NONE
+    }
+}
+
+// l のほうが高いとき、l のいちばん後ろに r をつなぐ。あふれた分が 2 つ目。
+priv fn Nodes.add_last<T: Clone + Storable>(mut nodes: Nodes<T>, l: u32, lh: u32, r: u32, rh: u32) -> (u32, u32) {
+    let l = nodes.own(l, lh)
+    let k = nodes.forks.nodes[l.to_u64()].n - 1
+    let kid = nodes.forks.nodes[l.to_u64()].kids[k]
+    let (a, b) = if lh - 1 == rh { nodes.meet(kid, r, rh) } else { nodes.add_last(kid, lh - 1, r, rh) }
+    (l, nodes.put_kids(l, lh, k, a, b))
+}
+
+priv fn Nodes.add_first<T: Clone + Storable>(mut nodes: Nodes<T>, r: u32, rh: u32, l: u32, lh: u32) -> (u32, u32) {
+    let r = nodes.own(r, rh)
+    let kid = nodes.forks.nodes[r.to_u64()].kids[0]
+    let (a, b) = if rh - 1 == lh { nodes.meet(l, kid, lh) } else { nodes.add_first(kid, rh - 1, l, lh) }
+    (r, nodes.put_kids(r, rh, 0, a, b))
+}
+
+// 木を at の前で 2 本に切る。0 < at < 要素の数。
+priv fn Nodes.split<T: Clone + Storable>(mut nodes: Nodes<T>, node: u32, h: u32, at: u64) -> ((u32, u32), (u32, u32)) {
+    if h == 0 {
+        let l = own_leaf(mut nodes.leaves, node, LEAF)
+        let r = new_leaf(mut nodes.leaves, LEAF)
+        nodes.move_tail(l, r, at)
+        return ((l, 0), (r, 0))
+    }
+    let f = nodes.open(node, h)
+    let k = f.kid_of(at, h)
+    let inner = at - f.ends[k].to_u64()
+    let ((l, lh), (r, rh)) = if inner == 0 { ((NONE, 0u32), (f.kids[k], h - 1)) } else { nodes.split(f.kids[k], h - 1, inner) }
+    let right = f.cut(k + 1)
+    let _ = f.cut(k)
+    let (a, ah) = nodes.close(f, h)
+    let (b, bh) = nodes.close(right, h)
+    let left = nodes.join(a, ah, l, lh)
+    (left, nodes.join(r, rh, b, bh))
+}
+
+// 子の並びから節を作る。子が 1 つなら、その子そのもの。
+priv fn Nodes.close<T>(mut nodes: Nodes<T>, f: Fork, h: u32) -> (u32, u32) {
+    match f.n { 0 => (NONE, 0), 1 => (f.kids[0], h - 1), _ => (put_node(mut nodes.forks, f), h) }
+}
+
+// 葉 from の at から後ろを、空の葉 to に移す。
+priv fn Nodes.move_tail<T: Storable>(mut nodes: Nodes<T>, from: u32, to: u32, at: u64) {
+    let right = std.mem.take(mut nodes.leaves.nodes[to.to_u64()])
+    while nodes.leaves.nodes[from.to_u64()].len() > at { if nodes.leaves.nodes[from.to_u64()].try_pop() is .Some(x) { right.push(x) } }
+    right.reverse()
+    nodes.leaves.nodes[to.to_u64()] = move right
+}
+
+// 自分のものである節に入れる。あふれたら後ろの半分を返す。
+priv fn Nodes.insert<T: Clone + Storable>(mut nodes: Nodes<T>, node: u32, h: u32, at: u64, move x: T) -> u32 {
+    if h == 0 {
+        if nodes.leaves.nodes[node.to_u64()].len() < LEAF { insert_item(mut nodes.leaves.nodes[node.to_u64()], at, move x); return NONE }
+        let right = new_leaf(mut nodes.leaves, LEAF)
+        nodes.move_tail(node, right, LEAF / 2)
+        if at <= LEAF / 2 { insert_item(mut nodes.leaves.nodes[node.to_u64()], at, move x) } else { insert_item(mut nodes.leaves.nodes[right.to_u64()], at - LEAF / 2, move x) }
+        return right
+    }
+    // ちょうど境目なら、前の子の後ろに入れる。
+    let k = if at == 0 { 0 } else { nodes.forks.nodes[node.to_u64()].kid_of(at - 1, h) }
+    let start = nodes.forks.nodes[node.to_u64()].ends[k].to_u64()
+    let kid = nodes.own(nodes.forks.nodes[node.to_u64()].kids[k], h - 1)
+    let more = nodes.insert(kid, h - 1, at - start, move x)
+    nodes.put_kids(node, h, k, kid, more)
+}
+
+// 自分のものである節から取る。
+priv fn Nodes.remove<T: Clone + Storable>(mut nodes: Nodes<T>, node: u32, h: u32, at: u64) -> Option<T> {
+    if h == 0 { return remove_item(mut nodes.leaves.nodes[node.to_u64()], at) }
+    let k = nodes.forks.nodes[node.to_u64()].kid_of(at, h)
+    let start = nodes.forks.nodes[node.to_u64()].ends[k].to_u64()
+    let kid = nodes.own(nodes.forks.nodes[node.to_u64()].kids[k], h - 1)
+    let x = nodes.remove(kid, h - 1, at - start)
+    let _ = nodes.put_kids(node, h, k, kid, NONE)
+    nodes.fill(node, h, k)
+    x
+}
+
+// 端の葉を、自分のものである分岐から外す。
+priv fn Nodes.detach<T: Clone + Storable>(mut nodes: Nodes<T>, node: u32, h: u32, is_last: bool) -> u32 {
+    let k = if is_last { nodes.forks.nodes[node.to_u64()].n - 1 } else { 0 }
+    let kid = nodes.forks.nodes[node.to_u64()].kids[k]
+    if h == 1 { nodes.forks.nodes[node.to_u64()].take_out(k); return kid }
+    let kid = nodes.own(kid, h - 1)
+    let leaf = nodes.detach(kid, h - 1, is_last)
+    let _ = nodes.put_kids(node, h, k, kid, NONE)
+    nodes.fill(node, h, k)
+    leaf
+}
+
+// k 番目の子が痩せていれば、隣と合わせる。
+priv fn Nodes.fill<T: Clone + Storable>(mut nodes: Nodes<T>, node: u32, h: u32, k: u64) {
+    if nodes.forks.nodes[node.to_u64()].n == 1 || !nodes.is_thin(nodes.forks.nodes[node.to_u64()].kids[k], h - 1) { return }
+    let f = nodes.forks.nodes[node.to_u64()]
+    let j = if k == 0 { 0 } else { k - 1 }
+    let (a, b) = nodes.meet(f.kids[j], f.kids[j + 1], h - 1)
+    f.take_out(j + 1)
+    let a_size = nodes.size(a, h - 1)
+    let _ = f.put(j, a, a_size, b, if b == NONE { 0 } else { nodes.size(b, h - 1) })
+    nodes.forks.nodes[node.to_u64()] = f
+}
+
+// 根の子が 1 つになったら、その子を根にする。空になったら木を無くす。
+priv fn Nodes.settle<T>(mut nodes: Nodes<T>, mut s: Shape) {
+    if s.height == 0 {
+        if s.root != NONE && nodes.leaves.nodes[s.root.to_u64()].is_empty() { drop_leaf(mut nodes.leaves, s.root); s.root = NONE }
+        return
+    }
+    if nodes.forks.nodes[s.root.to_u64()].n > 1 { return }
+    let kid = nodes.forks.nodes[s.root.to_u64()].kids[0]
+    nodes.forks.refs[s.root.to_u64()] = 0
+    nodes.forks.free.push(s.root)
+    s.root = kid
+    s.height -= 1
+}
+
+pub fn List.pop<T: Clone + Storable>(mut l: List<T>) -> Option<T> { pop_back(mut l.nodes, mut l.now) }
+pub fn List.pop_front<T: Clone + Storable>(mut l: List<T>) -> Option<T> { pop_front(mut l.nodes, mut l.now) }
+
+@inline
+priv fn pop_back<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape) -> Option<T> {
+    if s.tails == 0 { if s.len == 0 { return .None }; nodes.fetch_tail(mut s) }
+    s.tail = own_leaf(mut nodes.leaves, s.tail, LEAF)
+    s.tails -= 1
+    s.len -= 1
+    nodes.leaves.nodes[s.tail.to_u64()].try_pop()
+}
+
+@inline
+priv fn pop_front<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape) -> Option<T> {
+    if s.heads == 0 { if s.len == 0 { return .None }; nodes.fetch_head(mut s) }
+    s.head = own_leaf(mut nodes.leaves, s.head, LEAF)
+    s.heads -= 1
+    s.len -= 1
+    nodes.leaves.nodes[s.head.to_u64()].try_pop()
+}
+
+// 木の端の葉を取り出して tail にする。木が空なら、反対の端の葉を裏返して使う。
+priv fn Nodes.fetch_tail<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape) {
+    drop_leaf(mut nodes.leaves, s.tail)
+    if s.root == NONE { s.tail = nodes.flip(s.head); s.head = NONE; s.heads = 0 } else { s.tail = nodes.end_leaf(mut s, true) }
+    s.tails = nodes.leaves.nodes[s.tail.to_u64()].len()
+}
+
+priv fn Nodes.fetch_head<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape) {
+    drop_leaf(mut nodes.leaves, s.head)
+    if s.root == NONE { s.head = nodes.flip(s.tail); s.tail = NONE; s.tails = 0 } else { let leaf = nodes.end_leaf(mut s, false); s.head = nodes.flip(leaf) }
+    s.heads = nodes.leaves.nodes[s.head.to_u64()].len()
+}
+
+priv fn Nodes.flip<T: Clone + Storable>(mut nodes: Nodes<T>, leaf: u32) -> u32 {
+    let leaf = own_leaf(mut nodes.leaves, leaf, LEAF)
+    nodes.leaves.nodes[leaf.to_u64()].reverse()
+    leaf
+}
+
+priv fn Nodes.end_leaf<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape, is_last: bool) -> u32 {
+    if s.height == 0 { let leaf = s.root; s.root = NONE; return leaf }
+    s.root = nodes.own(s.root, s.height)
+    let leaf = nodes.detach(s.root, s.height, is_last)
+    nodes.settle(mut s)
+    leaf
+}
+
+/// Puts an item before the one at `i`, or at the end.
+pub fn List.insert<T: Clone + Storable>(mut l: List<T>, i: u64, move x: T) requires i <= l.now.len { insert(mut l.nodes, mut l.now, i, move x) }
+
+priv fn insert<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape, i: u64, move x: T) {
+    if i == s.len { push_back(mut nodes, mut s, move x); return }
+    if i == 0 { push_front(mut nodes, mut s, move x); return }
+    if i <= s.heads && s.heads == LEAF { nodes.stow_head(mut s) }
+    let size = s.len - s.heads - s.tails
+    if i >= s.heads + size && s.tails == LEAF { nodes.stow_tail(mut s) }
+    let size = s.len - s.heads - s.tails
+    s.len += 1
+    if i < s.heads || i == s.heads && size == 0 && s.heads > 0 {
+        s.head = own_leaf(mut nodes.leaves, s.head, LEAF)
+        insert_item(mut nodes.leaves.nodes[s.head.to_u64()], s.heads - i, move x)
+        s.heads += 1
+        return
+    }
+    let at = i - s.heads
+    if at >= size && s.tails > 0 {
+        s.tail = own_leaf(mut nodes.leaves, s.tail, LEAF)
+        insert_item(mut nodes.leaves.nodes[s.tail.to_u64()], at - size, move x)
+        s.tails += 1
+        return
+    }
+    s.root = nodes.own(s.root, s.height)
+    let more = nodes.insert(s.root, s.height, at, move x)
+    if more != NONE { s.root = nodes.pair(s.root, more, s.height); s.height += 1 }
+}
+
+/// Takes the item at `i` out.
+pub fn List.remove<T: Clone + Storable>(mut l: List<T>, i: u64) -> Option<T> { remove(mut l.nodes, mut l.now, i) }
+
+priv fn remove<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape, i: u64) -> Option<T> {
+    if i >= s.len { return .None }
+    s.len -= 1
+    if i < s.heads {
+        s.head = own_leaf(mut nodes.leaves, s.head, LEAF)
+        s.heads -= 1
+        return remove_item(mut nodes.leaves.nodes[s.head.to_u64()], s.heads - i)
+    }
+    let (at, size) = (i - s.heads, s.len + 1 - s.heads - s.tails)
+    if at >= size {
+        s.tail = own_leaf(mut nodes.leaves, s.tail, LEAF)
+        s.tails -= 1
+        return remove_item(mut nodes.leaves.nodes[s.tail.to_u64()], at - size)
+    }
+    s.root = nodes.own(s.root, s.height)
+    let x = nodes.remove(s.root, s.height, at)
+    nodes.settle(mut s)
+    x
+}
+
+/// Replaces the item at `i` and returns the old one.
+pub fn List.set<T: Clone + Storable>(mut l: List<T>, i: u64, move x: T) -> T requires i < l.now.len {
+    let (leaf, at) = l.nodes.own_place(mut l.now, i)
+    std.mem.replace(mut l.nodes.leaves.nodes[leaf.to_u64()][at], move x)
+}
+
+/// Lends the item at `i` for a change in place. Older versions keep what they had.
+pub fn List.edit<T: Clone + Storable>(mut l: List<T>, i: u64, f: |mut T| -> ()) requires i < l.now.len {
+    let (leaf, at) = l.nodes.own_place(mut l.now, i)
+    f(mut l.nodes.leaves.nodes[leaf.to_u64()][at])
+}
+
+pub fn List.swap<T: Clone + Storable>(mut l: List<T>, i: u64, j: u64) requires i < l.now.len && j < l.now.len {
+    if i == j { return }
+    // 両方の葉を自分のものにしてからなら、写し直しで番号が変わることはない。
+    let _ = l.nodes.own_place(mut l.now, i)
+    let (b, bi) = l.nodes.own_place(mut l.now, j)
+    let (a, ai) = l.nodes.place(l.now, i)
+    if a == b { l.nodes.leaves.nodes[a.to_u64()].swap(ai, bi); return }
+    let items = std.mem.take(mut l.nodes.leaves.nodes[a.to_u64()])
+    exchange(mut items[ai], mut l.nodes.leaves.nodes[b.to_u64()][bi])
+    l.nodes.leaves.nodes[a.to_u64()] = move items
+}
+
+// place と同じ。通り道にある節を、書き換えてよいものにしていく。
+priv fn Nodes.own_place<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape, i: u64) -> (u32, u64) {
+    if i < s.heads { s.head = own_leaf(mut nodes.leaves, s.head, LEAF); return (s.head, s.heads - 1 - i) }
+    let at = i - s.heads
+    let size = s.len - s.heads - s.tails
+    if at >= size { s.tail = own_leaf(mut nodes.leaves, s.tail, LEAF); return (s.tail, at - size) }
+    let (node, h) = (nodes.own(s.root, s.height), s.height)
+    s.root = node
+    while h > 0 {
+        let k = nodes.forks.nodes[node.to_u64()].kid_of(at, h)
+        at -= nodes.forks.nodes[node.to_u64()].ends[k].to_u64()
+        let old = nodes.forks.nodes[node.to_u64()].kids[k]
+        let kid = nodes.own(old, h - 1)
+        if kid != old { nodes.forks.nodes[node.to_u64()].kids[k] = kid }
+        node = kid
+        h -= 1
+    }
+    (node, at)
+}
+
+pub fn List.clear<T>(mut l: List<T>) { l.nodes.drop_all(l.now); l.now = Shape {} }
+
+/// Adds everything in a saved version at the end, sharing its parts.
+pub fn List.append<T: Clone + Storable>(mut l: List<T>, version: Version) fails { NotFound } {
+    let more = find_version(l.saved, version)?
+    l.nodes.share_all(more)
+    append(mut l.nodes, mut l.now, more)
+}
+
+priv fn append<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape, more: Shape) {
+    if s.len == 0 { nodes.drop_all(s); s = more; return }
+    if more.len == 0 { nodes.drop_all(more); return }
+    nodes.stow_tail(mut s)
+    let more = more
+    nodes.stow_head(mut more)
+    let (root, height) = nodes.join(s.root, s.height, more.root, more.height)
+    // 使わなかった空の葉が残っていることがある。
+    drop_leaf(mut nodes.leaves, s.tail)
+    drop_leaf(mut nodes.leaves, more.head)
+    s = Shape { len: s.len + more.len, tails: more.tails, tail: more.tail, root, height, ..s }
+}
+
+/// Cuts the list before `i`. What was behind becomes a saved version.
+pub fn List.split_off<T: Clone + Storable>(mut l: List<T>, i: u64) -> Version requires i <= l.now.len {
+    let right = split(mut l.nodes, mut l.now, i)
+    add_version(mut l.saved, right)
+}
+/// Keeps the first `n` items.
+pub fn List.truncate<T: Clone + Storable>(mut l: List<T>, n: u64) {
+    if n < l.now.len { let rest = split(mut l.nodes, mut l.now, n); l.nodes.drop_all(rest) }
+}
+/// Drops the first `n` items.
+pub fn List.drop_front<T: Clone + Storable>(mut l: List<T>, n: u64) {
+    if n >= l.now.len { l.clear(); return }
+    let rest = split(mut l.nodes, mut l.now, n)
+    l.nodes.drop_all(l.now)
+    l.now = rest
+}
+/// Takes the items from `from` to before `to` out, as a saved version.
+pub fn List.take_out<T: Clone + Storable>(mut l: List<T>, from: u64, to: u64) -> Version requires from <= to && to <= l.now.len {
+    let rest = split(mut l.nodes, mut l.now, to)
+    let middle = split(mut l.nodes, mut l.now, from)
+    append(mut l.nodes, mut l.now, rest)
+    add_version(mut l.saved, middle)
+}
+
+// i から後ろを返し、s には前を残す。
+priv fn split<T: Clone + Storable>(mut nodes: Nodes<T>, mut s: Shape, i: u64) -> Shape {
+    if i == s.len { return Shape {} }
+    if i == 0 { let all = s; s = Shape {}; return all }
+    if s.heads > 0 && i < s.heads { nodes.stow_head(mut s) }
+    if s.tails > 0 && i > s.len - s.tails { nodes.stow_tail(mut s) }
+    let (at, size) = (i - s.heads, s.len - s.heads - s.tails)
+    let right = Shape { len: s.len - i, tail: s.tail, tails: s.tails }
+    s.tail = NONE
+    s.tails = 0
+    s.len = i
+    if at == 0 { right.root = s.root; right.height = s.height; s.root = NONE; s.height = 0; return right }
+    if at == size { return right }
+    let ((l, lh), (r, rh)) = nodes.split(s.root, s.height, at)
+    s.root = l
+    s.height = lh
+    right.root = r
+    right.height = rh
+    right
+}
+
+/// Keeps the items for which `keep` is true.
+pub fn List.retain<T: Clone + Storable>(mut l: List<T>, keep: |T| -> bool) {
+    let items = l.to_vec()
+    items.retain { x => keep(x) }
+    l.refill(move items)
+}
+pub fn List.sort<T: Ord + Clone + Storable>(mut l: List<T>) { let items = l.to_vec(); items.sort(); l.refill(move items) }
+pub fn List.sort_by<T: Clone + Storable>(mut l: List<T>, cmp: |T, T| -> Ordering) { let items = l.to_vec(); items.sort_by { a, b => cmp(a, b) }; l.refill(move items) }
+/// Puts an item into a sorted list, after those equal to it.
+pub fn List.insert_sorted<T: Ord + Clone + Storable>(mut l: List<T>, move x: T) {
+    let .Err(i) = l.binary_search_by { y => if y <= x { .Less } else { .Greater } } else { return }
+    insert(mut l.nodes, mut l.now, i, move x)
+}
+
+priv fn List.refill<T: Clone + Storable>(mut l: List<T>, move items: Vec<T>) {
+    l.clear()
+    for x in move items { l.push(x) }
+}

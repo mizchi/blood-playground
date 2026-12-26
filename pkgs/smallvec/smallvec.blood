@@ -2,6 +2,14 @@
 /// the heap when it outgrows its array. The array type is the capacity: `SmallVec<u64, [u64; 8]>`.
 namespace smallvec
 
+// std.mem.swap は、大きなプログラムでは呼び出しのまま残ることがある。
+@inline(always)
+priv fn exchange<T: std.Storable>(mut a: T, mut b: T) {
+    let held = move a
+    a = move b
+    b = move held
+}
+
 /// The arrays that can back a vector. Blood has no const generics, so each length is listed.
 pub trait Slots<T> {
     fn empty() -> Self
@@ -80,7 +88,7 @@ pub fn ArrayVec.push<T: std.Default + std.Storable, A: Slots<T>>(mut v: ArrayVec
 
 priv fn ArrayVec.append<T: std.Default + std.Storable, A: Slots<T>>(mut v: ArrayVec<T, A>, move x: T) {
     let at = v.len
-    v.slots.edit() { (mut s: [T]) -> () => std.mem.swap(mut s[at], mut x) }
+    v.slots.edit() { (mut s: [T]) -> () => exchange(mut s[at], mut x) }
     v.len += 1
 }
 
@@ -102,7 +110,7 @@ pub fn ArrayVec.remove<T: std.Default + std.Storable, A: Slots<T>>(mut v: ArrayV
     let out = zero<T>()
     v.edit() { (mut s: [T]) -> () =>
         for at in i+1..s.len() { s.swap(at - 1, at) }
-        std.mem.swap(mut s[s.len()-1], mut out)
+        exchange(mut s[s.len()-1], mut out)
     }
     v.len -= 1
     out

@@ -23,8 +23,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `bulk` | Build a tree of 5,000 points | `rstar` 0.14.0 | 1.22 |
-| `insert` | Insert 1,000 points one by one | `rstar` 0.14.0 | 2.31 |
+| `bulk` | Build a tree of 5,000 points | `rstar` 0.14.0 | 1.17 |
+| `insert` | Insert 1,000 points one by one | `rstar` 0.14.0 | 2.33 |
 | `search` | 200 rectangles and 200 nearest points among 5,000 | `rstar` 0.14.0 | 1.35 |
 <!-- /speed -->
 

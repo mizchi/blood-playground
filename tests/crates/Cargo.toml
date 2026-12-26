@@ -171,6 +171,8 @@ fst = { version = "0.4", features = ["levenshtein"] }
 xorf = { version = "0.13", default-features = false, features = ["binary-fuse"] }
 yada = "0.7"
 zerotrie = { version = "0.2", features = ["alloc"] }
+# persistent
+imbl = "7.1"
 
 # media
 y4m = "0.8"

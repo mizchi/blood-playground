@@ -9,7 +9,7 @@ priv fn step(i: Input, x: u64) -> Step { Step { op: x & 255, key: (x >> 8 & 0xff
 
 fn Out.flag(mut o: Out, x: bool) { o.num(if x { 1 } else { 0 }) }
 fn Out.maybe(mut o: Out, x: Option<u64>) { match x { .Some(x) => o.num(x), .None => o.text("-") } }
-priv fn Out.seen(mut o: Out, x: Option<view u64>) { match x { .Some(x) => o.num(x), .None => o.text("-") } }
+fn Out.seen(mut o: Out, x: Option<view u64>) { match x { .Some(x) => o.num(x), .None => o.text("-") } }
 
 fn structs(op: str, i: [Input], mut c: Clock, mut o: Out) -> bool {
     match op {

@@ -68,6 +68,7 @@ The copyright and licence are those of the original crate. Where a crate offers 
 | http-range-header | 0.4.2 | MIT | Copyright (c) 2021 MarcusGrass |
 | humantime | 2.4.0 | MIT OR Apache-2.0 | Copyright (c) 2016 The humantime Developers<br>Copyright (c) 2016 Pyfisch<br>Copyright © 2005-2013 Rich Felker |
 | icu_normalizer | 2.4.0 | Unicode-3.0 | Copyright © 2020-2024 Unicode, Inc. |
+| imbl | 7.1.0 | MPL-2.0+ | Authors: Bodil Stokke, Joe Neeman, Arthur Silva |
 | Inflector | 0.11.4 | BSD-2-Clause | Copyright 2017 Josh Teeter |
 | iri-string | 0.7.16 | MIT OR Apache-2.0 | Copyright 2019-2024 YOSHIOKA Takuma |
 | iso8601 | 0.6.6 | MIT | Copyright (c) 2015 Jan-Erik Rediger, Hendrik Sollich |

@@ -1,0 +1,1010 @@
+namespace persistent
+
+priv const KEYS: u64 = 32
+priv const KEYS_MIN: u64 = 16
+priv const KIDS: u64 = 32
+priv const KIDS_MIN: u64 = 16
+
+/// A map in the order of its keys.
+pub struct SortedMap<K, V> { priv tree: Tree<K, V>, priv now: Top, priv saved: Saved<Top> }
+
+/// A sorted map as it was in one of its versions, or as it is now.
+pub struct SortedMapAt<K, V> { priv tree: view Tree<K, V>, priv top: Top }
+
+/// What differs between two versions of a sorted map, as `diff` gives it.
+pub enum Change<K, V> { Added(view K, view V), Removed(view K, view V), Changed(view K, view V, view V) }
+
+priv struct Tree<K, V> { leaves: Pool<Leaf<K, V>>, twigs: Pool<Twig<K>> }
+
+// 部分木は、根の番号と高さ。高さ 0 は葉で、root が NONE なら空。根の他は、どの節も半分以上が埋まっている。
+@derive(Copy)
+priv struct Top { root: u32 = NONE, height: u32 = 0 }
+
+priv struct Leaf<K, V> { keys: Vec<K>, values: Vec<V> }
+
+// keys[i] は、kids[i] のどのキーよりも大きく、kids[i + 1] のどのキーよりも大きくない。子はキーより 1 つ多い。
+priv struct Twig<K> { size: u64, keys: Vec<K>, kids: [u32; 32] }
+
+priv fn bare<K>() -> Twig<K> { Twig { size: 0, keys: [], kids: [NONE; 32] } }
+
+pub fn SortedMap.new<K, V>() -> SortedMap<K, V> { SortedMap { tree: Tree { leaves: new_pool(), twigs: new_pool() }, now: Top {}, saved: no_versions() } }
+
+/// Builds a map from pairs in any order. Of pairs with the same key, the last one stays.
+pub fn SortedMap.from_vec<K: Ord + Clone + Storable, V: Clone + Storable>(move items: Vec<(K, V)>) -> SortedMap<K, V> {
+    let m: SortedMap<K, V> = SortedMap.new()
+    let rising = for i in 1..items.len() { if items[i - 1].0 >= items[i].0 { break false } } else { true }
+    if rising { m.now = m.tree.build(move items) } else { for item in move items { let _ = m.insert(item.0, item.1) } }
+    m
+}
+
+pub fn SortedMap.len<K, V>(m: SortedMap<K, V>) -> u64 { m.tree.size(m.now) }
+pub fn SortedMap.is_empty<K, V>(m: SortedMap<K, V>) -> bool { m.now.root == NONE }
+pub fn SortedMapAt.len<K, V>(m: SortedMapAt<K, V>) -> u64 { m.tree.size(m.top) }
+pub fn SortedMapAt.is_empty<K, V>(m: SortedMapAt<K, V>) -> bool { m.top.root == NONE }
+
+@inline
+pub fn SortedMap.now<K, V>(m: SortedMap<K, V>) -> SortedMapAt<K, V> from { m } { SortedMapAt { tree: m.tree, top: m.now } }
+
+pub fn SortedMap.save<K, V>(mut m: SortedMap<K, V>) -> Version { m.tree.share_node(m.now.root, m.now.height); add_version(mut m.saved, m.now) }
+pub fn SortedMap.at<K, V>(m: SortedMap<K, V>, version: Version) -> SortedMapAt<K, V> from { m } fails { NotFound } { SortedMapAt { tree: m.tree, top: find_version(m.saved, version)? } }
+pub fn SortedMap.restore<K, V>(mut m: SortedMap<K, V>, version: Version) fails { NotFound } {
+    let top = m.tree.taken(find_version(m.saved, version)?)
+    m.clear()
+    m.now = top
+}
+pub fn SortedMap.forget<K, V>(mut m: SortedMap<K, V>, version: Version) -> bool {
+    let .Some(top) = remove_version(mut m.saved, version) else { return false }
+    m.tree.drop_tree(top.root, top.height)
+    true
+}
+pub fn SortedMap.clear<K, V>(mut m: SortedMap<K, V>) { m.tree.drop_tree(m.now.root, m.now.height); m.now = Top {} }
+
+@inline
+pub fn SortedMap.get_view<K: Ord, V>(m: SortedMap<K, V>, k: K) -> Option<view V> from { m } { look(m.tree, m.now, k) }
+@inline
+pub fn SortedMapAt.get_view<K: Ord, V>(m: SortedMapAt<K, V>, k: K) -> Option<view V> from { m } { look(m.tree, m.top, k) }
+pub fn SortedMap.contains<K: Ord, V>(m: SortedMap<K, V>, k: K) -> bool { look(m.tree, m.now, k) is .Some(_) }
+pub fn SortedMapAt.contains<K: Ord, V>(m: SortedMapAt<K, V>, k: K) -> bool { look(m.tree, m.top, k) is .Some(_) }
+
+@inline
+priv fn look<K: Ord, V>(tree: Tree<K, V>, top: Top, k: K) -> Option<view V> from { tree } {
+    if top.root == NONE { return .None }
+    let leaf = tree.leaf_of(top, k).to_u64()
+    let at = seek(tree.leaves.nodes[leaf].keys, k)
+    if at >= tree.leaves.nodes[leaf].keys.len() || tree.leaves.nodes[leaf].keys[at] > k { return .None }
+    .Some(tree.leaves.nodes[leaf].values[at])
+}
+
+// k より小さいキーの数。1 語までのキーなら 8 個ずつ飛ばし、行き先の 8 個は比べた結果を足す。当たり外れの読めない分岐が減る。
+@inline
+priv fn seek<K: Ord>(keys: [K], k: K) -> u64 {
+    if std.mem.size_of<K>() <= 8 {
+        let from = 0u64
+        while from + 8 <= keys.len() && keys[from + 7] < k { from += 8 }
+        if from + 8 <= keys.len() {
+            let n = from
+            for i in from..from + 8 { n += if keys[i] < k { 1 } else { 0 } }
+            return n
+        }
+        while from < keys.len() && keys[from] < k { from += 1 }
+        return from
+    }
+    let (from, n) = (0u64, keys.len())
+    while n > 0 {
+        let half = n / 2
+        if keys[from + half] < k { from += half + 1; n -= half + 1 } else { n = half }
+    }
+    from
+}
+
+// k 以下のキーの数。分岐では、k を含む子の番号になる。
+@inline
+priv fn seek_kid<K: Ord>(keys: [K], k: K) -> u64 {
+    if std.mem.size_of<K>() <= 8 {
+        let from = 0u64
+        while from + 8 <= keys.len() && keys[from + 7] <= k { from += 8 }
+        if from + 8 <= keys.len() {
+            let n = from
+            for i in from..from + 8 { n += if keys[i] <= k { 1 } else { 0 } }
+            return n
+        }
+        while from < keys.len() && keys[from] <= k { from += 1 }
+        return from
+    }
+    let (from, n) = (0u64, keys.len())
+    while n > 0 {
+        let half = n / 2
+        if keys[from + half] <= k { from += half + 1; n -= half + 1 } else { n = half }
+    }
+    from
+}
+
+@inline
+priv fn Tree.leaf_of<K: Ord, V>(t: Tree<K, V>, top: Top, k: K) -> u32 {
+    let (node, h) = (top.root, top.height)
+    while h > 0 { node = t.twigs.nodes[node.to_u64()].kids[seek_kid(t.twigs.nodes[node.to_u64()].keys, k)]; h -= 1 }
+    node
+}
+
+priv fn Tree.size<K, V>(t: Tree<K, V>, top: Top) -> u64 {
+    if top.root == NONE { 0 } else if top.height == 0 { t.leaves.nodes[top.root.to_u64()].keys.len() } else { t.twigs.nodes[top.root.to_u64()].size }
+}
+
+priv fn Tree.share_node<K, V>(mut t: Tree<K, V>, node: u32, h: u32) { if h == 0 { share(mut t.leaves, node) } else { share(mut t.twigs, node) } }
+priv fn Tree.taken<K, V>(mut t: Tree<K, V>, top: Top) -> Top { t.share_node(top.root, top.height); top }
+
+priv fn Tree.drop_tree<K, V>(mut t: Tree<K, V>, node: u32, h: u32) {
+    if node == NONE { return }
+    if h == 0 {
+        if unshare(mut t.leaves, node) { t.free_leaf(node) }
+    } else if unshare(mut t.twigs, node) {
+        for k in 0..=t.twigs.nodes[node.to_u64()].keys.len() { t.drop_tree(t.twigs.nodes[node.to_u64()].kids[k], h - 1) }
+        t.free_twig(node)
+    }
+}
+priv fn Tree.free_leaf<K, V>(mut t: Tree<K, V>, node: u32) {
+    t.leaves.nodes[node.to_u64()].keys.clear()
+    t.leaves.nodes[node.to_u64()].values.clear()
+    t.leaves.refs[node.to_u64()] = 0
+    t.leaves.free.push(node)
+}
+priv fn Tree.free_twig<K, V>(mut t: Tree<K, V>, node: u32) {
+    t.twigs.nodes[node.to_u64()].keys.clear()
+    t.twigs.refs[node.to_u64()] = 0
+    t.twigs.free.push(node)
+}
+
+priv fn Tree.new_leaf<K, V>(mut t: Tree<K, V>) -> u32 {
+    if t.leaves.free.try_pop() is .Some(id) { t.leaves.refs[id.to_u64()] = 1; return id }
+    put_node(mut t.leaves, Leaf { keys: Vec.with_capacity(KEYS), values: Vec.with_capacity(KEYS) })
+}
+priv fn Tree.new_twig<K, V>(mut t: Tree<K, V>) -> u32 {
+    if t.twigs.free.try_pop() is .Some(id) { t.twigs.refs[id.to_u64()] = 1; return id }
+    put_node(mut t.twigs, Twig { size: 0, keys: Vec.with_capacity(KIDS), kids: [NONE; 32] })
+}
+
+// 書き換えてよい節の番号。ほかの版も指していれば写す。
+priv fn Tree.own<K: Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, node: u32, h: u32) -> u32 {
+    if h == 0 {
+        if !is_shared(t.leaves, node) { return node }
+        let copy = t.new_leaf()
+        t.leaves.refs[node.to_u64()] -= 1
+        let (keys, values) = (std.mem.take(mut t.leaves.nodes[copy.to_u64()].keys), std.mem.take(mut t.leaves.nodes[copy.to_u64()].values))
+        keys.append_cloned(t.leaves.nodes[node.to_u64()].keys)
+        values.append_cloned(t.leaves.nodes[node.to_u64()].values)
+        t.leaves.nodes[copy.to_u64()] = Leaf { keys: move keys, values: move values }
+        return copy
+    }
+    if !is_shared(t.twigs, node) { return node }
+    let copy = t.new_twig()
+    t.twigs.refs[node.to_u64()] -= 1
+    let keys = std.mem.take(mut t.twigs.nodes[copy.to_u64()].keys)
+    keys.append_cloned(t.twigs.nodes[node.to_u64()].keys)
+    let kids = t.twigs.nodes[node.to_u64()].kids
+    for k in 0..=keys.len() { t.share_node(kids[k], h - 1) }
+    t.twigs.nodes[copy.to_u64()] = Twig { size: t.twigs.nodes[node.to_u64()].size, keys: move keys, kids }
+    copy
+}
+
+// 分岐をほどき、子を指すものとしての役目を引き取る。
+priv fn Tree.open<K: Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, node: u32, h: u32) -> Twig<K> {
+    let own = t.own(node, h)
+    let f = std.mem.replace(mut t.twigs.nodes[own.to_u64()], bare())
+    t.free_twig(own)
+    f
+}
+
+// k 番目の子の後ろに、b を足す。
+priv fn Twig.put<K: Storable>(mut f: Twig<K>, k: u64, move key: K, b: u32) {
+    let j = f.keys.len()
+    while j > k { f.kids[j + 1] = f.kids[j]; j -= 1 }
+    f.kids[k + 1] = b
+    insert_item(mut f.keys, k, move key)
+}
+
+// k 番目の子と、その前の区切りを除く。
+priv fn Twig.take_out<K: Storable>(mut f: Twig<K>, k: u64) -> Option<K> {
+    for j in k..f.keys.len() { f.kids[j] = f.kids[j + 1] }
+    remove_item(mut f.keys, before(k))
+}
+
+// at 番目の子から後ろを、空の right に移す。間の区切りを返す。0 < at。
+priv fn Twig.cut<K: Storable>(mut f: Twig<K>, at: u64, mut right: Twig<K>) -> Option<K> {
+    for j in at..=f.keys.len() { right.kids[j - at] = f.kids[j] }
+    move_keys(mut f.keys, mut right.keys, at)
+    f.keys.try_pop()
+}
+
+priv fn move_keys<T: Storable>(mut from: Vec<T>, mut to: Vec<T>, at: u64) {
+    while from.len() > at { if from.try_pop() is .Some(x) { to.push(x) } }
+    to.reverse()
+}
+
+priv fn Tree.set_size<K, V>(mut t: Tree<K, V>, node: u32, h: u32) {
+    let size = 0u64
+    for k in 0..=t.twigs.nodes[node.to_u64()].keys.len() { size += t.size(Top { root: t.twigs.nodes[node.to_u64()].kids[k], height: h - 1 }) }
+    t.twigs.nodes[node.to_u64()].size = size
+}
+
+/// Puts a value under a key, and returns the one that was there.
+pub fn SortedMap.insert<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, move k: K, move v: V) -> Option<V> {
+    if m.now.root == NONE { m.now = Top { root: m.tree.new_leaf(), height: 0 } }
+    let old: Option<V> = .None
+    let root = m.tree.own(m.now.root, m.now.height)
+    let grown = m.tree.insert(root, m.now.height, move k, move v, mut old)
+    m.now.root = root
+    match move grown {
+        .Some(more) => { m.now = m.tree.pair(root, more.0, more.1, m.now.height) }
+        .None => ()
+    }
+    old
+}
+
+// 自分のものである節に入れる。あふれたら、区切りと後ろの半分を返す。
+priv fn Tree.insert<K: Ord + Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, node: u32, h: u32, move k: K, move v: V, mut old: Option<V>) -> Option<(K, u32)> {
+    let id = node.to_u64()
+    if h == 0 {
+        let at = seek(t.leaves.nodes[id].keys, k)
+        let n = t.leaves.nodes[id].keys.len()
+        if at < n && t.leaves.nodes[id].keys[at] <= k {
+            t.leaves.nodes[id].keys[at] = move k
+            old = .Some(std.mem.replace(mut t.leaves.nodes[id].values[at], move v))
+            return .None
+        }
+        if n < KEYS { t.leaves.nodes[id].put(at, move k, move v); return .None }
+        let right = t.new_leaf()
+        t.move_leaf(node, right, KEYS / 2)
+        if at <= KEYS / 2 { t.leaves.nodes[id].put(at, move k, move v) } else { t.leaves.nodes[right.to_u64()].put(at - KEYS / 2, move k, move v) }
+        return .Some((t.leaves.nodes[right.to_u64()].keys[0].clone(), right))
+    }
+    let at = seek_kid(t.twigs.nodes[id].keys, k)
+    let kid = t.own(t.twigs.nodes[id].kids[at], h - 1)
+    t.twigs.nodes[id].kids[at] = kid
+    let grown = t.insert(kid, h - 1, move k, move v, mut old)
+    if old is .None { t.twigs.nodes[id].size += 1 }
+    match move grown { .Some(more) => t.grow(node, h, at, more.0, more.1), .None => .None }
+}
+
+priv fn Leaf.put<K: Storable, V: Storable>(mut l: Leaf<K, V>, at: u64, move k: K, move v: V) {
+    insert_item(mut l.keys, at, move k)
+    insert_item(mut l.values, at, move v)
+}
+
+// 葉 from の at から後ろを、空の葉 to に移す。
+priv fn Tree.move_leaf<K: Storable, V: Storable>(mut t: Tree<K, V>, from: u32, to: u32, at: u64) {
+    let (keys, values) = (std.mem.take(mut t.leaves.nodes[to.to_u64()].keys), std.mem.take(mut t.leaves.nodes[to.to_u64()].values))
+    move_keys(mut t.leaves.nodes[from.to_u64()].keys, mut keys, at)
+    move_keys(mut t.leaves.nodes[from.to_u64()].values, mut values, at)
+    t.leaves.nodes[to.to_u64()] = Leaf { keys: move keys, values: move values }
+}
+
+// at 番目の子の後ろに b を足す。あふれたら、区切りと後ろの半分を返す。size は、b の分まで足してある。
+priv fn Tree.grow<K: Clone + Storable, V>(mut t: Tree<K, V>, node: u32, h: u32, at: u64, move key: K, b: u32) -> Option<(K, u32)> {
+    if t.twigs.nodes[node.to_u64()].keys.len() + 1 < KIDS { t.twigs.nodes[node.to_u64()].put(at, move key, b); return .None }
+    let right = t.new_twig()
+    let half = std.mem.replace(mut t.twigs.nodes[right.to_u64()], bare())
+    let mid = t.twigs.nodes[node.to_u64()].cut(KIDS / 2, mut half)
+    if at < KIDS / 2 { t.twigs.nodes[node.to_u64()].put(at, move key, b) } else { half.put(at - KIDS / 2, move key, b) }
+    t.twigs.nodes[right.to_u64()] = move half
+    t.set_size(node, h)
+    t.set_size(right, h)
+    match move mid { .Some(mid) => .Some((mid, right)), .None => .None }
+}
+
+priv fn Tree.pair<K: Storable, V>(mut t: Tree<K, V>, a: u32, move key: K, b: u32, h: u32) -> Top {
+    let root = t.new_twig()
+    t.twigs.nodes[root.to_u64()].kids[0] = a
+    t.twigs.nodes[root.to_u64()].kids[1] = b
+    t.twigs.nodes[root.to_u64()].keys.push(move key)
+    t.set_size(root, h + 1)
+    Top { root, height: h + 1 }
+}
+
+/// Takes the value under a key out.
+pub fn SortedMap.remove<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, k: K) -> Option<V> {
+    match m.remove_entry(k) { .Some(item) => .Some(item.1), .None => .None }
+}
+pub fn SortedMap.remove_entry<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, k: K) -> Option<(K, V)> {
+    if m.is_empty() { return .None }
+    // 版があるときは、無いキーのために節を写さないよう、先に確かめる。
+    if any_version(m.saved) && !m.contains(k) { return .None }
+    take_item(mut m.tree, mut m.now, .Key(k))
+}
+/// Takes the pair with the smallest key out.
+pub fn SortedMap.remove_first<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>) -> Option<(K, V)> { if m.is_empty() { .None } else { take_item(mut m.tree, mut m.now, .First) } }
+pub fn SortedMap.remove_last<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>) -> Option<(K, V)> { if m.is_empty() { .None } else { take_item(mut m.tree, mut m.now, .Last) } }
+
+priv enum Which<K> { Key(view K), First, Last }
+@inline
+priv fn Which.kid<K: Ord>(w: Which<K>, keys: [K]) -> u64 { match w { .Key(k) => seek_kid(keys, k), .First => 0, .Last => keys.len() } }
+
+priv fn take_item<K: Ord + Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, mut top: Top, which: Which<K>) -> Option<(K, V)> {
+    top.root = t.own(top.root, top.height)
+    let item = t.remove(top.root, top.height, which)
+    t.settle(mut top)
+    item
+}
+
+// 自分のものである節から取る。
+priv fn Tree.remove<K: Ord + Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, node: u32, h: u32, which: Which<K>) -> Option<(K, V)> {
+    let id = node.to_u64()
+    if h == 0 {
+        let at = match which { .Key(k) => seek(t.leaves.nodes[id].keys, k), .First => 0, .Last => t.leaves.nodes[id].keys.len() - 1 }
+        if which is .Key(k) && (at == t.leaves.nodes[id].keys.len() || t.leaves.nodes[id].keys[at] > k) { return .None }
+        let .Some(k) = remove_item(mut t.leaves.nodes[id].keys, at) else { return .None }
+        let .Some(v) = remove_item(mut t.leaves.nodes[id].values, at) else { return .None }
+        return .Some((k, v))
+    }
+    let at = which.kid(t.twigs.nodes[id].keys)
+    let kid = t.own(t.twigs.nodes[id].kids[at], h - 1)
+    t.twigs.nodes[id].kids[at] = kid
+    let item = t.remove(kid, h - 1, which)
+    if item is .None { return item }
+    t.twigs.nodes[id].size -= 1
+    if t.is_thin(kid, h - 1) { t.fill(node, h, before(at)) }
+    item
+}
+
+priv fn Tree.is_thin<K, V>(t: Tree<K, V>, node: u32, h: u32) -> bool {
+    if h == 0 { t.leaves.nodes[node.to_u64()].keys.len() < KEYS_MIN } else { t.twigs.nodes[node.to_u64()].keys.len() + 1 < KIDS_MIN }
+}
+
+// j 番目と次の子を合わせるか、分け直す。
+priv fn Tree.fill<K: Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, node: u32, h: u32, j: u64) {
+    let id = node.to_u64()
+    if t.twigs.nodes[id].keys.is_empty() { return }
+    let (l, r) = (t.twigs.nodes[id].kids[j], t.twigs.nodes[id].kids[j + 1])
+    let .Some(key) = t.twigs.nodes[id].take_out(j + 1) else { return }
+    let (a, more) = t.meet(l, move key, r, h - 1)
+    t.twigs.nodes[id].kids[j] = a
+    match move more { .Some(more) => t.twigs.nodes[id].put(j, more.0, more.1), .None => () }
+}
+
+// 根の子が 1 つになったら、その子を根にする。空になったら木を無くす。
+priv fn Tree.settle<K, V>(mut t: Tree<K, V>, mut top: Top) {
+    let id = top.root.to_u64()
+    if top.height == 0 {
+        if t.leaves.nodes[id].keys.is_empty() { t.free_leaf(top.root); top = Top {} }
+    } else if t.twigs.nodes[id].keys.is_empty() {
+        let kid = t.twigs.nodes[id].kids[0]
+        t.free_twig(top.root)
+        top = Top { root: kid, height: top.height - 1 }
+    }
+}
+
+// 同じ高さで隣り合う 2 つの節を、どちらも半分以上が埋まるようにする。1 つに収まれば 2 つ目は無い。どちらの節も引き取る。
+priv fn Tree.meet<K: Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, l: u32, move key: K, r: u32, h: u32) -> (u32, Option<(K, u32)>) {
+    if !t.is_thin(l, h) && !t.is_thin(r, h) { return (l, .Some((key, r))) }
+    let (l, r) = (t.own(l, h), t.own(r, h))
+    if h == 0 {
+        let more = std.mem.replace(mut t.leaves.nodes[r.to_u64()], Leaf { keys: [], values: [] })
+        let n = t.leaves.nodes[l.to_u64()].keys.len() + more.keys.len()
+        let to = if n <= KEYS { n } else { n / 2 }
+        level(mut t.leaves.nodes[l.to_u64()].keys, mut more.keys, to)
+        level(mut t.leaves.nodes[l.to_u64()].values, mut more.values, to)
+        t.leaves.nodes[r.to_u64()] = move more
+        if to == n { t.free_leaf(r); return (l, .None) }
+        return (l, .Some((t.leaves.nodes[r.to_u64()].keys[0].clone(), r)))
+    }
+    let g = std.mem.replace(mut t.twigs.nodes[r.to_u64()], bare())
+    let f = std.mem.replace(mut t.twigs.nodes[l.to_u64()], bare())
+    let (a, b) = (f.keys.len() + 1, g.keys.len() + 1)
+    let n = a + b
+    let to = if n <= KIDS { n } else { n / 2 }
+    // 間の区切りも一緒に、子の並びを付け替える。
+    if a < to { for j in 0..to - a { f.kids[a + j] = g.kids[j] }; for j in to - a..b { g.kids[j - (to - a)] = g.kids[j] } }
+    else {
+        let j = b
+        while j > 0 { j -= 1; g.kids[j + a - to] = g.kids[j] }
+        for j in to..a { g.kids[j - to] = f.kids[j] }
+    }
+    f.keys.push(move key)
+    level(mut f.keys, mut g.keys, to)
+    t.twigs.nodes[r.to_u64()] = move g
+    if to == n {
+        // 区切りは子より 1 つ少ない。合わせた後ろの端には何も足していない。
+        t.twigs.nodes[l.to_u64()] = move f
+        t.free_twig(r)
+        t.set_size(l, h)
+        return (l, .None)
+    }
+    let mid = f.keys.try_pop()
+    t.twigs.nodes[l.to_u64()] = move f
+    t.set_size(l, h)
+    t.set_size(r, h)
+    match move mid { .Some(mid) => (l, .Some((mid, r))), .None => (l, .None) }
+}
+
+// 続きの 2 つの並びを、前が n 個になるように分け直す。
+priv fn level<T: Storable>(mut a: Vec<T>, mut b: Vec<T>, n: u64) {
+    if a.len() == n { return }
+    b.reverse()
+    while a.len() < n { let .Some(x) = b.try_pop() else { break }; a.push(x) }
+    while a.len() > n { let .Some(x) = a.try_pop() else { break }; b.push(x) }
+    b.reverse()
+}
+
+// 木を 2 本つなぐ。key は、l のどのキーよりも大きく、r のどのキーよりも大きくない。どちらも引き取る。
+priv fn Tree.join<K: Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, l: Top, key: K, r: Top) -> Top {
+    if l.root == NONE { return r }
+    if r.root == NONE { return l }
+    let (a, more) = if l.height == r.height { t.meet(l.root, key.clone(), r.root, l.height) } else if l.height > r.height { t.add_last(l, key, r) } else { t.add_first(l, key, r) }
+    let height = std.num.max(l.height, r.height)
+    match move more { .Some(more) => t.pair(a, more.0, more.1, height), .None => Top { root: a, height } }
+}
+
+// l のほうが高いとき、l のいちばん後ろに r をつなぐ。
+priv fn Tree.add_last<K: Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, l: Top, key: K, r: Top) -> (u32, Option<(K, u32)>) {
+    let node = t.own(l.root, l.height)
+    let k = t.twigs.nodes[node.to_u64()].keys.len()
+    let kid = Top { root: t.twigs.nodes[node.to_u64()].kids[k], height: l.height - 1 }
+    let more_size = t.size(r)
+    let (a, more) = if kid.height == r.height { t.meet(kid.root, key.clone(), r.root, r.height) } else { t.add_last(kid, key, r) }
+    t.twigs.nodes[node.to_u64()].kids[k] = a
+    t.twigs.nodes[node.to_u64()].size += more_size
+    match move more { .Some(more) => (node, t.grow(node, l.height, k, more.0, more.1)), .None => (node, .None) }
+}
+
+priv fn Tree.add_first<K: Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, l: Top, key: K, r: Top) -> (u32, Option<(K, u32)>) {
+    let node = t.own(r.root, r.height)
+    let kid = Top { root: t.twigs.nodes[node.to_u64()].kids[0], height: r.height - 1 }
+    let more_size = t.size(l)
+    let (a, more) = if kid.height == l.height { t.meet(l.root, key.clone(), kid.root, l.height) } else { t.add_first(l, key, kid) }
+    t.twigs.nodes[node.to_u64()].kids[0] = a
+    t.twigs.nodes[node.to_u64()].size += more_size
+    match move more { .Some(more) => (node, t.grow(node, r.height, 0, more.0, more.1)), .None => (node, .None) }
+}
+
+// k より小さいものと、k 以上のものに切る。木を引き取る。
+priv fn Tree.split<K: Ord + Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, top: Top, k: K) -> (Top, Top) {
+    if top.root == NONE { return (top, top) }
+    if top.height == 0 {
+        let at = seek(t.leaves.nodes[top.root.to_u64()].keys, k)
+        if at == 0 { return (Top {}, top) }
+        if at == t.leaves.nodes[top.root.to_u64()].keys.len() { return (top, Top {}) }
+        let left = t.own(top.root, 0)
+        let right = t.new_leaf()
+        t.move_leaf(left, right, at)
+        return (Top { root: left, height: 0 }, Top { root: right, height: 0 })
+    }
+    let f = t.open(top.root, top.height)
+    let h = top.height
+    let n = f.keys.len()
+    let at = seek_kid(f.keys, k)
+    let (l, r) = t.split(Top { root: f.kids[at], height: h - 1 }, k)
+    if at < n {
+        let rest: Twig<K> = bare()
+        let key = f.cut(at + 1, mut rest)
+        let after = t.close(move rest, h)
+        match move key { .Some(key) => { r = t.join(r, key, after) }, .None => () }
+    }
+    if at > 0 {
+        let last: Twig<K> = bare()
+        let key = f.cut(at, mut last)
+        let front = t.close(move f, h)
+        match move key { .Some(key) => { l = t.join(front, key, l) }, .None => () }
+    }
+    (l, r)
+}
+
+// 子の並びから節を作る。子が 1 つなら、その子そのもの。
+priv fn Tree.close<K: Storable, V>(mut t: Tree<K, V>, move f: Twig<K>, h: u32) -> Top {
+    if f.keys.is_empty() { return Top { root: f.kids[0], height: h - 1 } }
+    let node = t.new_twig()
+    t.twigs.nodes[node.to_u64()] = move f
+    t.set_size(node, h)
+    Top { root: node, height: h }
+}
+
+// 小さい順に並んだ対から作る。
+priv fn Tree.build<K: Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, move items: Vec<(K, V)>) -> Top {
+    let n = items.len()
+    if n == 0 { return Top {} }
+    let row: Vec<u32> = []
+    let firsts: Vec<K> = []
+    let count = (n + KEYS - 1) / KEYS
+    let done = 0u64
+    for item in move items {
+        if done == row.len() * n / count { let leaf = t.new_leaf(); row.push(leaf); firsts.push(item.0.clone()) }
+        let leaf = row[row.len() - 1].to_u64()
+        t.leaves.nodes[leaf].keys.push(item.0)
+        t.leaves.nodes[leaf].values.push(item.1)
+        done += 1
+    }
+    let height = 0u32
+    while row.len() > 1 {
+        height += 1
+        let (n, count) = (row.len(), (row.len() + KIDS - 1) / KIDS)
+        let next: Vec<u32> = []
+        let heads: Vec<K> = []
+        for j in 0..n {
+            if j == next.len() * n / count {
+                next.push(t.new_twig())
+                heads.push(firsts[j].clone())
+                t.twigs.nodes[next[next.len() - 1].to_u64()].kids[0] = row[j]
+            } else {
+                let twig = next[next.len() - 1].to_u64()
+                let k = t.twigs.nodes[twig].keys.len()
+                t.twigs.nodes[twig].put(k, firsts[j].clone(), row[j])
+            }
+        }
+        for node in next { t.set_size(node, height) }
+        row = move next
+        firsts = move heads
+    }
+    Top { root: row[0], height }
+}
+
+/// Lends the value under a key for a change in place, and says whether there was one. Older versions keep what they had.
+pub fn SortedMap.edit<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, k: K, f: |mut V| -> ()) -> bool {
+    if !m.contains(k) { return false }
+    let leaf = m.tree.own_leaf_of(mut m.now, k).to_u64()
+    let at = seek(m.tree.leaves.nodes[leaf].keys, k)
+    f(mut m.tree.leaves.nodes[leaf].values[at])
+    true
+}
+
+priv fn Tree.own_leaf_of<K: Ord + Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, mut top: Top, k: K) -> u32 {
+    let (node, h) = (t.own(top.root, top.height), top.height)
+    top.root = node
+    while h > 0 {
+        let at = seek_kid(t.twigs.nodes[node.to_u64()].keys, k)
+        let kid = t.own(t.twigs.nodes[node.to_u64()].kids[at], h - 1)
+        t.twigs.nodes[node.to_u64()].kids[at] = kid
+        node = kid
+        h -= 1
+    }
+    node
+}
+
+/// The pair with the smallest key.
+pub fn SortedMap.first<K, V>(m: SortedMap<K, V>) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.end_of(m.now, false)) }
+pub fn SortedMapAt.first<K, V>(m: SortedMapAt<K, V>) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.end_of(m.top, false)) }
+pub fn SortedMap.last<K, V>(m: SortedMap<K, V>) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.end_of(m.now, true)) }
+pub fn SortedMapAt.last<K, V>(m: SortedMapAt<K, V>) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.end_of(m.top, true)) }
+/// The pair with the largest key that is not above `k`.
+pub fn SortedMap.get_prev<K: Ord, V>(m: SortedMap<K, V>, k: K) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.near(m.now, k, false)) }
+pub fn SortedMapAt.get_prev<K: Ord, V>(m: SortedMapAt<K, V>, k: K) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.near(m.top, k, false)) }
+/// The pair with the smallest key that is not below `k`.
+pub fn SortedMap.get_next<K: Ord, V>(m: SortedMap<K, V>, k: K) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.near(m.now, k, true)) }
+pub fn SortedMapAt.get_next<K: Ord, V>(m: SortedMapAt<K, V>, k: K) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.near(m.top, k, true)) }
+/// The pair with `i` smaller keys.
+pub fn SortedMap.nth<K, V>(m: SortedMap<K, V>, i: u64) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.ranked(m.now, i)) }
+pub fn SortedMapAt.nth<K, V>(m: SortedMapAt<K, V>, i: u64) -> Option<(view K, view V)> from { m } { m.tree.item(m.tree.ranked(m.top, i)) }
+
+// 葉の番号と、その中の番号。葉が NONE なら無い。
+@derive(Copy)
+priv struct Spot { leaf: u32 = NONE, at: u32 = 0 }
+
+@inline
+priv fn Tree.item<K, V>(t: Tree<K, V>, s: Spot) -> Option<(view K, view V)> from { t } {
+    if s.leaf == NONE { return .None }
+    let (leaf, at) = (s.leaf.to_u64(), s.at.to_u64())
+    let item = t.leaves.nodes[leaf].item(at)
+    .Some(item)
+}
+priv fn Tree.key<K, V>(t: Tree<K, V>, s: Spot) -> Option<view K> from { t } {
+    let (leaf, at) = (s.leaf.to_u64(), s.at.to_u64())
+    if s.leaf == NONE { return .None }
+    .Some(t.leaves.nodes[leaf].keys[at])
+}
+@inline
+priv fn Leaf.item<K, V>(l: Leaf<K, V>, at: u64) -> (view K, view V) from { l } { (l.keys[at], l.values[at]) }
+
+priv fn Tree.end_of<K, V>(t: Tree<K, V>, top: Top, is_last: bool) -> Spot {
+    if top.root == NONE { return Spot {} }
+    let (node, h) = (top.root, top.height)
+    while h > 0 { node = t.twigs.nodes[node.to_u64()].kids[if is_last { t.twigs.nodes[node.to_u64()].keys.len() } else { 0 }]; h -= 1 }
+    Spot { leaf: node, at: if is_last { t.leaves.nodes[node.to_u64()].keys.len().to_u32() - 1 } else { 0 } }
+}
+
+priv fn Tree.near<K: Ord, V>(t: Tree<K, V>, top: Top, k: K, is_next: bool) -> Spot {
+    if top.root == NONE { return Spot {} }
+    let (node, h) = (top.root, top.height)
+    // 葉の中に無いときは、通ってきた道の隣の子の、近いほうの端になる。
+    let beside = Top {}
+    while h > 0 {
+        let at = seek_kid(t.twigs.nodes[node.to_u64()].keys, k)
+        h -= 1
+        if is_next { if at < t.twigs.nodes[node.to_u64()].keys.len() { beside = Top { root: t.twigs.nodes[node.to_u64()].kids[at + 1], height: h } } }
+        else if at > 0 { beside = Top { root: t.twigs.nodes[node.to_u64()].kids[at - 1], height: h } }
+        node = t.twigs.nodes[node.to_u64()].kids[at]
+    }
+    if is_next {
+        let at = seek(t.leaves.nodes[node.to_u64()].keys, k)
+        return if at < t.leaves.nodes[node.to_u64()].keys.len() { Spot { leaf: node, at: at.to_u32() } } else { t.end_of(beside, false) }
+    }
+    let at = seek_kid(t.leaves.nodes[node.to_u64()].keys, k)
+    if at > 0 { Spot { leaf: node, at: at.to_u32() - 1 } } else { t.end_of(beside, true) }
+}
+
+priv fn Tree.ranked<K, V>(t: Tree<K, V>, top: Top, i: u64) -> Spot {
+    if i >= t.size(top) { return Spot {} }
+    let (node, h, at) = (top.root, top.height, i)
+    while h > 0 {
+        h -= 1
+        let k = 0u64
+        loop {
+            let kid = t.twigs.nodes[node.to_u64()].kids[k]
+            let size = t.size(Top { root: kid, height: h })
+            if at < size { node = kid; break }
+            at -= size
+            k += 1
+        }
+    }
+    Spot { leaf: node, at: at.to_u32() }
+}
+
+/// Calls `f` with every key and value in order.
+@inline
+pub fn SortedMap.for_each<K, V>(m: SortedMap<K, V>, f: |K, V| -> ()) { each_item(m.tree, m.now) { k, v => f(k, v) } }
+@inline
+pub fn SortedMapAt.for_each<K, V>(m: SortedMapAt<K, V>, f: |K, V| -> ()) { each_item(m.tree, m.top) { k, v => f(k, v) } }
+
+@inline
+priv fn each_item<K, V>(t: Tree<K, V>, top: Top, f: |K, V| -> ()) {
+    let leaves: Vec<u32> = []
+    t.add_leaves(top, mut leaves)
+    for leaf in leaves {
+        let (keys, values) = (t.leaves.nodes[leaf.to_u64()].keys.view_of(), t.leaves.nodes[leaf.to_u64()].values.view_of())
+        for k in 0..keys.len() { f(keys[k], values[k]) }
+    }
+}
+
+priv fn Tree.add_leaves<K, V>(t: Tree<K, V>, top: Top, mut out: Vec<u32>) {
+    if top.root == NONE { return }
+    if top.height == 0 { out.push(top.root); return }
+    for k in 0..=t.twigs.nodes[top.root.to_u64()].keys.len() { t.add_leaves(Top { root: t.twigs.nodes[top.root.to_u64()].kids[k], height: top.height - 1 }, mut out) }
+}
+
+/// Calls `f` with the keys between two bounds, and their values.
+@inline
+pub fn SortedMap.for_each_range<K: Ord, V>(m: SortedMap<K, V>, lo: std.Bound<K>, hi: std.Bound<K>, f: |K, V| -> ()) { each_between(m.tree, m.now, lo, hi) { k, v => f(k, v) } }
+@inline
+pub fn SortedMapAt.for_each_range<K: Ord, V>(m: SortedMapAt<K, V>, lo: std.Bound<K>, hi: std.Bound<K>, f: |K, V| -> ()) { each_between(m.tree, m.top, lo, hi) { k, v => f(k, v) } }
+
+@inline
+priv fn each_between<K: Ord, V>(t: Tree<K, V>, top: Top, lo: std.Bound<K>, hi: std.Bound<K>, f: |K, V| -> ()) {
+    let leaves: Vec<u32> = []
+    t.add_between(top, lo, hi, true, true, mut leaves)
+    for i in 0..leaves.len() {
+        let leaf = leaves[i].to_u64()
+        let (keys, values) = (t.leaves.nodes[leaf].keys.view_of(), t.leaves.nodes[leaf].values.view_of())
+        let from = if i > 0 { 0 } else { match lo { .Included(k) => seek(keys, k), .Excluded(k) => seek_kid(keys, k), .Unbounded => 0 } }
+        let to = if i + 1 < leaves.len() { keys.len() } else { match hi { .Included(k) => seek_kid(keys, k), .Excluded(k) => seek(keys, k), .Unbounded => keys.len() } }
+        for k in from..to { f(keys[k], values[k]) }
+    }
+}
+
+// 範囲にかかる葉。左の端と右の端にいる間だけ、範囲で絞る。
+priv fn Tree.add_between<K: Ord, V>(t: Tree<K, V>, top: Top, lo: std.Bound<K>, hi: std.Bound<K>, at_lo: bool, at_hi: bool, mut out: Vec<u32>) {
+    if top.root == NONE { return }
+    if top.height == 0 { out.push(top.root); return }
+    let keys = t.twigs.nodes[top.root.to_u64()].keys.view_of()
+    let from = if at_lo { match lo { .Included(k) => seek_kid(keys, k), .Excluded(k) => seek_kid(keys, k), .Unbounded => 0 } } else { 0 }
+    let to = if at_hi { match hi { .Included(k) => seek_kid(keys, k), .Excluded(k) => seek(keys, k), .Unbounded => keys.len() } } else { keys.len() }
+    let k = from
+    while k <= to {
+        t.add_between(Top { root: t.twigs.nodes[top.root.to_u64()].kids[k], height: top.height - 1 }, lo, hi, at_lo && k == from, at_hi && k == to, mut out)
+        k += 1
+    }
+}
+
+pub fn SortedMap.to_vec<K: Clone, V: Clone>(m: SortedMap<K, V>) -> Vec<(K, V)> { let out: Vec<(K, V)> = []; each_item(m.tree, m.now) { k, v => out.push((k.clone(), v.clone())) }; out }
+pub fn SortedMapAt.to_vec<K: Clone, V: Clone>(m: SortedMapAt<K, V>) -> Vec<(K, V)> { let out: Vec<(K, V)> = []; each_item(m.tree, m.top) { k, v => out.push((k.clone(), v.clone())) }; out }
+pub fn SortedMap.keys<K: Clone, V>(m: SortedMap<K, V>) -> Vec<K> { let out: Vec<K> = []; m.tree.copy_keys(m.now, mut out); out }
+pub fn SortedMapAt.keys<K: Clone, V>(m: SortedMapAt<K, V>) -> Vec<K> { let out: Vec<K> = []; m.tree.copy_keys(m.top, mut out); out }
+
+priv fn Tree.copy_keys<K: Clone, V>(t: Tree<K, V>, top: Top, mut out: Vec<K>) {
+    let leaves: Vec<u32> = []
+    t.add_leaves(top, mut leaves)
+    for leaf in leaves { out.append_cloned(t.leaves.nodes[leaf.to_u64()].keys) }
+}
+
+impl<K: Ord, V: Eq> Eq for SortedMapAt<K, V> {
+    fn eq(a: SortedMapAt<K, V>, b: SortedMapAt<K, V>) -> bool { a.len() == b.len() && a.is_submap(b) }
+}
+impl<K: Ord, V: Eq> Eq for SortedMap<K, V> { fn eq(a: SortedMap<K, V>, b: SortedMap<K, V>) -> bool { a.now() == b.now() } }
+
+/// Is every pair of `a` also in `b`?
+pub fn SortedMapAt.is_submap<K: Ord, V: Eq>(a: SortedMapAt<K, V>, b: SortedMapAt<K, V>) -> bool {
+    let leaves: Vec<u32> = []
+    a.tree.add_leaves(a.top, mut leaves)
+    for leaf in leaves {
+        for k in 0..a.tree.leaves.nodes[leaf.to_u64()].keys.len() {
+            let .Some(v) = look(b.tree, b.top, a.tree.leaves.nodes[leaf.to_u64()].keys[k]) else { return false }
+            if v != a.tree.leaves.nodes[leaf.to_u64()].values[k] { return false }
+        }
+    }
+    true
+}
+
+/// Cuts the map before `k`. The keys from `k` on become a saved version.
+pub fn SortedMap.split_off<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, k: K) -> Version {
+    let (left, right) = m.tree.split(m.now, k)
+    m.now = left
+    add_version(mut m.saved, right)
+}
+/// Keeps the `n` smallest keys.
+pub fn SortedMap.truncate<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, n: u64) {
+    let .Some(k) = m.tree.key_at(m.now, n) else { return }
+    let (left, right) = m.tree.split(m.now, k)
+    m.now = left
+    m.tree.drop_tree(right.root, right.height)
+}
+/// Drops the `n` smallest keys.
+pub fn SortedMap.drop_front<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, n: u64) {
+    let .Some(k) = m.tree.key_at(m.now, n) else { m.clear(); return }
+    let (left, right) = m.tree.split(m.now, k)
+    m.now = right
+    m.tree.drop_tree(left.root, left.height)
+}
+priv fn Tree.key_at<K: Clone, V>(t: Tree<K, V>, top: Top, n: u64) -> Option<K> {
+    let s = t.ranked(top, n)
+    if s.leaf == NONE { .None } else { .Some(t.leaves.nodes[s.leaf.to_u64()].keys[s.at.to_u64()].clone()) }
+}
+
+// 2 つの木のキーのうち、どれを残すか。
+@derive(Copy)
+priv struct Kept { left: bool = false, right: bool = false, both: bool = false }
+
+/// Adds the pairs of a saved version. A key that both have keeps the value of this one.
+pub fn SortedMap.union<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, version: Version) fails { NotFound } { m.combine(version, Kept { left: true, right: true, both: true })? }
+/// Keeps the keys that a saved version has too.
+pub fn SortedMap.intersection<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, version: Version) fails { NotFound } { m.combine(version, Kept { both: true })? }
+/// Keeps the keys that a saved version doesn't have.
+pub fn SortedMap.difference<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, version: Version) fails { NotFound } { m.combine(version, Kept { left: true })? }
+/// Keeps the keys that only one of the two has.
+pub fn SortedMap.symmetric_difference<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, version: Version) fails { NotFound } { m.combine(version, Kept { left: true, right: true })? }
+
+priv fn SortedMap.combine<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, version: Version, kept: Kept) fails { NotFound } {
+    let other = m.tree.taken(find_version(m.saved, version)?)
+    m.now = m.tree.combine(m.now, other, kept)
+}
+
+// 高いほうの根の区切りで低いほうを切り、子ごとに合わせてつなぐ。同じ節どうしや、相手のいない枝は、中を見ずに済む。
+priv fn Tree.combine<K: Ord + Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, a: Top, b: Top, kept: Kept) -> Top {
+    if a.root == NONE { return t.keep(b, kept.right) }
+    if b.root == NONE { return t.keep(a, kept.left) }
+    if a.root == b.root && a.height == b.height { t.drop_tree(b.root, b.height); return t.keep(a, kept.both) }
+    if a.height == 0 && b.height == 0 { return t.merge(a, b, kept) }
+    let (high, rest) = if a.height >= b.height { (a, b) } else { (b, a) }
+    let f = t.open(high.root, high.height)
+    let out = Top {}
+    for i in 0..=f.keys.len() {
+        let part = rest
+        if i < f.keys.len() { let (l, r) = t.split(rest, f.keys[i]); part = l; rest = r }
+        let kid = Top { root: f.kids[i], height: high.height - 1 }
+        let one = if a.height >= b.height { t.combine(kid, part, kept) } else { t.combine(part, kid, kept) }
+        out = if i == 0 { one } else { t.join(out, f.keys[i - 1], one) }
+    }
+    out
+}
+priv fn Tree.keep<K, V>(mut t: Tree<K, V>, top: Top, kept: bool) -> Top { if kept { return top }; t.drop_tree(top.root, top.height); Top {} }
+
+priv fn Tree.merge<K: Ord + Clone + Storable, V: Clone + Storable>(mut t: Tree<K, V>, a: Top, b: Top, kept: Kept) -> Top {
+    let (left, right, both) = t.compared(a.root.to_u64(), b.root.to_u64())
+    let n = (if kept.left { left } else { 0 }) + (if kept.right { right } else { 0 }) + (if kept.both { both } else { 0 })
+    if n == 0 { t.drop_tree(a.root, 0); t.drop_tree(b.root, 0); return Top {} }
+    // どちらかがそのまま残るなら、写さない。
+    if (left == 0 || kept.left) && (both == 0 || kept.both) && (right == 0 || !kept.right) { t.drop_tree(b.root, 0); return a }
+    if both == 0 && (left == 0 || !kept.left) && kept.right { t.drop_tree(a.root, 0); return b }
+    let (l, r) = (t.own(a.root, 0), t.own(b.root, 0))
+    let x = std.mem.replace(mut t.leaves.nodes[l.to_u64()], Leaf { keys: Vec.with_capacity(KEYS), values: Vec.with_capacity(KEYS) })
+    let y = std.mem.replace(mut t.leaves.nodes[r.to_u64()], Leaf { keys: Vec.with_capacity(KEYS), values: Vec.with_capacity(KEYS) })
+    x.turn()
+    y.turn()
+    let (to, half) = (l, if n > KEYS { n / 2 } else { n })
+    for _ in 0..left + right + both {
+        let order = if x.keys.is_empty() { Ordering.Greater } else if y.keys.is_empty() { Ordering.Less } else { x.keys[x.keys.len() - 1].cmp(y.keys[y.keys.len() - 1]) }
+        let item = match order { .Greater => y.pop(), _ => x.pop() }
+        if order is .Equal { let _ = y.pop() }
+        if match order { .Less => kept.left, .Equal => kept.both, .Greater => kept.right } {
+            if t.leaves.nodes[to.to_u64()].keys.len() == half { to = r }
+            match move item { .Some(item) => { t.leaves.nodes[to.to_u64()].keys.push(item.0); t.leaves.nodes[to.to_u64()].values.push(item.1) }, .None => () }
+        }
+    }
+    if half == n { t.free_leaf(r); return Top { root: l, height: 0 } }
+    t.pair(l, t.leaves.nodes[r.to_u64()].keys[0].clone(), r, 0)
+}
+priv fn Leaf.turn<K: Storable, V: Storable>(mut l: Leaf<K, V>) { l.keys.reverse(); l.values.reverse() }
+priv fn Leaf.pop<K, V>(mut l: Leaf<K, V>) -> Option<(K, V)> {
+    let .Some(k) = l.keys.try_pop() else { return .None }
+    let .Some(v) = l.values.try_pop() else { return .None }
+    .Some((k, v))
+}
+
+// 片方だけにあるキーの数と、両方にあるキーの数。
+priv fn Tree.compared<K: Ord, V>(t: Tree<K, V>, a: u64, b: u64) -> (u64, u64, u64) {
+    let (x, y) = (t.leaves.nodes[a].keys.view_of(), t.leaves.nodes[b].keys.view_of())
+    let (i, j, both) = (0u64, 0u64, 0u64)
+    while i < x.len() && j < y.len() {
+        match x[i].cmp(y[j]) { .Less => { i += 1 }, .Greater => { j += 1 }, .Equal => { i += 1; j += 1; both += 1 } }
+    }
+    (x.len() - both, y.len() - both, both)
+}
+
+/// Adds the pairs of a saved version. For a key that both have, `f` gets the two values and gives the one to keep.
+pub fn SortedMap.union_with<K: Ord + Clone + Storable, V: Clone + Storable>(mut m: SortedMap<K, V>, version: Version, f: |K, V, V| -> V) fails { NotFound } {
+    let more = m.at(version)?.to_vec()
+    for item in move more {
+        let v = match m.get_view(item.0) { .Some(mine) => f(item.0, mine, item.1), .None => item.1.clone() }
+        let _ = m.insert(item.0, move v)
+    }
+}
+
+/// Calls `f` with what changed from one version to another, in the order of the keys. Parts that the two share are skipped.
+@inline
+pub fn SortedMap.diff<K: Ord, V: Eq>(m: SortedMap<K, V>, from: Version, to: Version, f: |Change<K, V>| -> ()) fails { NotFound } {
+    let found: Vec<(Spot, Spot)> = []
+    m.tree.add_changes(find_version(m.saved, from)?, find_version(m.saved, to)?, Edge {}, Edge {}, mut found)
+    for pair in found {
+        let (old, new) = (m.tree.item(pair.0), m.tree.item(pair.1))
+        f(match (old, new) {
+            (.Some(a), .Some(b)) => .Changed(b.0, a.1, b.1)
+            (.Some(a), .None) => .Removed(a.0, a.1)
+            (.None, .Some(b)) => .Added(b.0, b.1)
+            _ => continue
+        })
+    }
+}
+
+// 分岐の中の区切り。twig が NONE なら端がない。
+@derive(Copy)
+priv struct Edge { twig: u32 = NONE, at: u32 = 0 }
+
+priv fn Tree.add_changes<K: Ord, V: Eq>(t: Tree<K, V>, a: Top, b: Top, lo: Edge, hi: Edge, mut out: Vec<(Spot, Spot)>) {
+    if a.root == b.root && a.height == b.height { return }
+    if a.height == 0 && b.height == 0 { t.add_leaf_changes(a.root, b.root, lo, hi, mut out); return }
+    if a.height == b.height { t.add_twig_changes(a, b, lo, hi, mut out); return }
+    let high = if a.height > b.height { a } else { b }
+    let (from, to) = t.kids_within(high.root, lo, hi)
+    for k in from..to + 1 {
+        let kid = Top { root: t.twigs.nodes[high.root.to_u64()].kids[k], height: high.height - 1 }
+        let start = if k == from { lo } else { Edge { twig: high.root, at: k.to_u32() - 1 } }
+        let end = if k == to { hi } else { Edge { twig: high.root, at: k.to_u32() } }
+        if a.height > b.height { t.add_changes(kid, b, start, end, mut out) } else { t.add_changes(a, kid, start, end, mut out) }
+    }
+}
+
+// 同じ高さなら、子を 2 つの指で並んで進む。同じ子どうしは、キーを見ずに飛ばす。
+priv fn Tree.add_twig_changes<K: Ord, V: Eq>(t: Tree<K, V>, a: Top, b: Top, lo: Edge, hi: Edge, mut out: Vec<(Spot, Spot)>) {
+    let ((i, i_end), (j, j_end)) = (t.kids_within(a.root, lo, hi), t.kids_within(b.root, lo, hi))
+    let (x, y) = (a.root.to_u64(), b.root.to_u64())
+    let start = lo
+    loop {
+        let (kid, other) = (t.twigs.nodes[x].kids[i], t.twigs.nodes[y].kids[j])
+        if kid == other && i < i_end && j < j_end { i += 1; j += 1; start = Edge {}; continue }
+        // 先に終わるほうの子まで。
+        let order = if i == i_end && j == j_end { Ordering.Equal } else if i == i_end { Ordering.Greater } else if j == j_end { Ordering.Less } else { t.twigs.nodes[x].keys[i].cmp(t.twigs.nodes[y].keys[j]) }
+        // 同じキーで終わるなら、どちらの子もその手前までしか持たない。
+        let end = if i == i_end && j == j_end { hi } else if order is .Equal { Edge {} } else if order is .Greater { Edge { twig: b.root, at: j.to_u32() } } else { Edge { twig: a.root, at: i.to_u32() } }
+        t.add_changes(Top { root: kid, height: a.height - 1 }, Top { root: other, height: a.height - 1 }, start, end, mut out)
+        if i == i_end && j == j_end { return }
+        if !(order is .Greater) { i += 1 }
+        if !(order is .Less) { j += 1 }
+        start = if order is .Equal { Edge {} } else { end }
+    }
+}
+
+// lo から hi までにかかる、最初と最後の子。
+priv fn Tree.kids_within<K: Ord, V>(t: Tree<K, V>, node: u32, lo: Edge, hi: Edge) -> (u64, u64) {
+    let keys = t.twigs.nodes[node.to_u64()].keys.view_of()
+    let from = if lo.twig == NONE { 0 } else { seek_kid(keys, t.twigs.nodes[lo.twig.to_u64()].keys[lo.at.to_u64()]) }
+    (from, if hi.twig == NONE { keys.len() } else { seek(keys, t.twigs.nodes[hi.twig.to_u64()].keys[hi.at.to_u64()]) })
+}
+
+priv fn Tree.add_leaf_changes<K: Ord, V: Eq>(t: Tree<K, V>, a: u32, b: u32, lo: Edge, hi: Edge, mut out: Vec<(Spot, Spot)>) {
+    let ((i, i_end), (j, j_end)) = (t.within(a, lo, hi), t.within(b, lo, hi))
+    if a == NONE { for k in j..j_end { out.push((Spot {}, Spot { leaf: b, at: k.to_u32() })) }; return }
+    if b == NONE { for k in i..i_end { out.push((Spot { leaf: a, at: k.to_u32() }, Spot {})) }; return }
+    let (xs, ys) = (t.leaves.nodes[a.to_u64()].keys[..i_end], t.leaves.nodes[b.to_u64()].keys[..j_end])
+    let (vs, ws) = (t.leaves.nodes[a.to_u64()].values[..i_end], t.leaves.nodes[b.to_u64()].values[..j_end])
+    while i < xs.len() && j < ys.len() {
+        let (x, y) = (Spot { leaf: a, at: i.to_u32() }, Spot { leaf: b, at: j.to_u32() })
+        match xs[i].cmp(ys[j]) {
+            .Less => { out.push((x, Spot {})); i += 1 }
+            .Greater => { out.push((Spot {}, y)); j += 1 }
+            .Equal => { if vs[i] != ws[j] { out.push((x, y)) }; i += 1; j += 1 }
+        }
+    }
+    for k in i..xs.len() { out.push((Spot { leaf: a, at: k.to_u32() }, Spot {})) }
+    for k in j..ys.len() { out.push((Spot {}, Spot { leaf: b, at: k.to_u32() })) }
+}
+
+// 葉のうち、lo 以上 hi より小さいところ。
+priv fn Tree.within<K: Ord, V>(t: Tree<K, V>, leaf: u32, lo: Edge, hi: Edge) -> (u64, u64) {
+    if leaf == NONE { return (0, 0) }
+    let keys = t.leaves.nodes[leaf.to_u64()].keys.view_of()
+    let from = if lo.twig == NONE { 0 } else { seek(keys, t.twigs.nodes[lo.twig.to_u64()].keys[lo.at.to_u64()]) }
+    (from, if hi.twig == NONE { keys.len() } else { seek(keys, t.twigs.nodes[hi.twig.to_u64()].keys[hi.at.to_u64()]) })
+}
+
+/// A set in the order of its items.
+pub struct SortedSet<T> { priv map: SortedMap<T, ()> }
+
+/// A sorted set as it was in one of its versions, or as it is now.
+pub struct SortedSetAt<T> { priv map: SortedMapAt<T, ()> }
+
+pub fn SortedSet.new<T>() -> SortedSet<T> { SortedSet { map: SortedMap.new() } }
+pub fn SortedSet.from_vec<T: Ord + Clone + Storable>(move items: Vec<T>) -> SortedSet<T> {
+    let pairs: Vec<(T, ())> = Vec.with_capacity(items.len())
+    for x in move items { pairs.push((x, ())) }
+    SortedSet { map: SortedMap.from_vec(move pairs) }
+}
+
+@inline
+pub fn SortedSet.now<T>(s: SortedSet<T>) -> SortedSetAt<T> from { s } { SortedSetAt { map: s.map.now() } }
+pub fn SortedSet.save<T>(mut s: SortedSet<T>) -> Version { s.map.save() }
+pub fn SortedSet.at<T>(s: SortedSet<T>, version: Version) -> SortedSetAt<T> from { s } fails { NotFound } { SortedSetAt { map: s.map.at(version)? } }
+pub fn SortedSet.restore<T>(mut s: SortedSet<T>, version: Version) fails { NotFound } { s.map.restore(version)? }
+pub fn SortedSet.forget<T>(mut s: SortedSet<T>, version: Version) -> bool { s.map.forget(version) }
+pub fn SortedSet.clear<T>(mut s: SortedSet<T>) { s.map.clear() }
+
+pub fn SortedSet.len<T>(s: SortedSet<T>) -> u64 { s.map.len() }
+pub fn SortedSetAt.len<T>(s: SortedSetAt<T>) -> u64 { s.map.len() }
+pub fn SortedSet.is_empty<T>(s: SortedSet<T>) -> bool { s.map.is_empty() }
+pub fn SortedSetAt.is_empty<T>(s: SortedSetAt<T>) -> bool { s.map.is_empty() }
+pub fn SortedSet.contains<T: Ord>(s: SortedSet<T>, x: T) -> bool { s.map.contains(x) }
+pub fn SortedSetAt.contains<T: Ord>(s: SortedSetAt<T>, x: T) -> bool { s.map.contains(x) }
+/// The smallest item.
+pub fn SortedSet.first<T>(s: SortedSet<T>) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.end_of(s.map.now, false)) }
+pub fn SortedSetAt.first<T>(s: SortedSetAt<T>) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.end_of(s.map.top, false)) }
+pub fn SortedSet.last<T>(s: SortedSet<T>) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.end_of(s.map.now, true)) }
+pub fn SortedSetAt.last<T>(s: SortedSetAt<T>) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.end_of(s.map.top, true)) }
+/// The largest item that is not above `x`.
+pub fn SortedSet.get_prev<T: Ord>(s: SortedSet<T>, x: T) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.near(s.map.now, x, false)) }
+pub fn SortedSetAt.get_prev<T: Ord>(s: SortedSetAt<T>, x: T) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.near(s.map.top, x, false)) }
+/// The smallest item that is not below `x`.
+pub fn SortedSet.get_next<T: Ord>(s: SortedSet<T>, x: T) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.near(s.map.now, x, true)) }
+pub fn SortedSetAt.get_next<T: Ord>(s: SortedSetAt<T>, x: T) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.near(s.map.top, x, true)) }
+/// The item with `i` smaller ones.
+pub fn SortedSet.nth<T>(s: SortedSet<T>, i: u64) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.ranked(s.map.now, i)) }
+pub fn SortedSetAt.nth<T>(s: SortedSetAt<T>, i: u64) -> Option<view T> from { s } { s.map.tree.key(s.map.tree.ranked(s.map.top, i)) }
+/// Calls `f` with every item in order.
+@inline
+pub fn SortedSet.for_each<T>(s: SortedSet<T>, f: |T| -> ()) { s.map.for_each() { x, _ => f(x) } }
+@inline
+pub fn SortedSetAt.for_each<T>(s: SortedSetAt<T>, f: |T| -> ()) { s.map.for_each() { x, _ => f(x) } }
+/// Calls `f` with the items between two bounds.
+@inline
+pub fn SortedSet.for_each_range<T: Ord>(s: SortedSet<T>, lo: std.Bound<T>, hi: std.Bound<T>, f: |T| -> ()) { s.map.for_each_range(lo, hi) { x, _ => f(x) } }
+@inline
+pub fn SortedSetAt.for_each_range<T: Ord>(s: SortedSetAt<T>, lo: std.Bound<T>, hi: std.Bound<T>, f: |T| -> ()) { s.map.for_each_range(lo, hi) { x, _ => f(x) } }
+pub fn SortedSet.to_vec<T: Clone>(s: SortedSet<T>) -> Vec<T> { s.map.keys() }
+pub fn SortedSetAt.to_vec<T: Clone>(s: SortedSetAt<T>) -> Vec<T> { s.map.keys() }
+
+/// Puts an item in, and says whether it is new.
+pub fn SortedSet.insert<T: Ord + Clone + Storable>(mut s: SortedSet<T>, move x: T) -> bool { s.map.insert(move x, ()) is .None }
+/// Takes an item out, and says whether it was there.
+pub fn SortedSet.remove<T: Ord + Clone + Storable>(mut s: SortedSet<T>, x: T) -> bool { s.map.remove(x) is .Some(_) }
+/// Takes the smallest item out.
+pub fn SortedSet.remove_first<T: Ord + Clone + Storable>(mut s: SortedSet<T>) -> Option<T> { match s.map.remove_first() { .Some(x) => .Some(x.0), .None => .None } }
+pub fn SortedSet.remove_last<T: Ord + Clone + Storable>(mut s: SortedSet<T>) -> Option<T> { match s.map.remove_last() { .Some(x) => .Some(x.0), .None => .None } }
+
+/// Cuts the set before `x`. The items from `x` on become a saved version.
+pub fn SortedSet.split_off<T: Ord + Clone + Storable>(mut s: SortedSet<T>, x: T) -> Version { s.map.split_off(x) }
+/// Keeps the `n` smallest items.
+pub fn SortedSet.truncate<T: Ord + Clone + Storable>(mut s: SortedSet<T>, n: u64) { s.map.truncate(n) }
+/// Drops the `n` smallest items.
+pub fn SortedSet.drop_front<T: Ord + Clone + Storable>(mut s: SortedSet<T>, n: u64) { s.map.drop_front(n) }
+
+/// Adds the items of a saved version.
+pub fn SortedSet.union<T: Ord + Clone + Storable>(mut s: SortedSet<T>, version: Version) fails { NotFound } { s.map.union(version)? }
+/// Keeps the items that a saved version has too.
+pub fn SortedSet.intersection<T: Ord + Clone + Storable>(mut s: SortedSet<T>, version: Version) fails { NotFound } { s.map.intersection(version)? }
+/// Keeps the items that a saved version doesn't have.
+pub fn SortedSet.difference<T: Ord + Clone + Storable>(mut s: SortedSet<T>, version: Version) fails { NotFound } { s.map.difference(version)? }
+/// Keeps the items that only one of the two has.
+pub fn SortedSet.symmetric_difference<T: Ord + Clone + Storable>(mut s: SortedSet<T>, version: Version) fails { NotFound } { s.map.symmetric_difference(version)? }
+/// Is every item of `a` also in `b`?
+pub fn SortedSetAt.is_subset<T: Ord>(a: SortedSetAt<T>, b: SortedSetAt<T>) -> bool { a.map.is_submap(b.map) }
+
+/// Calls `f` with what changed from one version to another, in order: the item, and whether it is new.
+@inline
+pub fn SortedSet.diff<T: Ord>(s: SortedSet<T>, from: Version, to: Version, f: |T, bool| -> ()) fails { NotFound } {
+    s.map.diff(from, to) { change => f(match change { .Added(x, _) => x, .Removed(x, _) => x, .Changed(x, _, _) => x }, change is .Added(_, _)) }?
+}
+
+impl<T: Ord> Eq for SortedSetAt<T> { fn eq(a: SortedSetAt<T>, b: SortedSetAt<T>) -> bool { a.map == b.map } }
+impl<T: Ord> Eq for SortedSet<T> { fn eq(a: SortedSet<T>, b: SortedSet<T>) -> bool { a.map == b.map } }

@@ -1,0 +1,280 @@
+namespace oracle.bench
+
+// src/bin/bench/persistent.rs と対になる。
+
+priv struct Change { op: u64, many: u64, at: u64, x: u64 }
+priv fn change(i: Input, x: u64) -> Change { Change { op: x & 255, many: (x >> 8 & 0xffff) % i.n, at: x >> 24 & 0xffff, x: x >> 40 } }
+
+priv fn listed(n: u64) -> persistent.List<u64> { persistent.List.from_vec(Vec.from_fn(n) { k => k }) }
+
+fn persistent(op: str, i: [Input], mut c: Clock, mut o: Out) -> bool {
+    match op {
+        "persistent.list_check" => { let done: Option<()> = try list_check(i[0], mut o); if done is .None { o.text("failed") } }
+        "persistent.list_push" => o.num(time(mut c, i) { _ =>
+            let l: persistent.List<u64> = persistent.List.new()
+            for k in 0..20000u64 { l.push(k) }
+            let sum = 0u64
+            while l.pop_front() is .Some(x) { sum = mix(sum, x) }
+            sum
+        })
+        "persistent.list_get" => o.num(time(mut c, [(listed(100000), i[0].xs.clone())]) { p =>
+            let sum = 0u64
+            for x in p.1 { sum = mix(sum, match p.0.get_view(x) { .Some(y) => y.to_owned(), .None => 0 }) }
+            sum
+        })
+        "persistent.list_edit" => o.nums(time(mut c, [(listed(20000), i[0].xs.clone())]) { p =>
+            let l = p.0.clone()
+            for k in 0..1000 { l.insert(p.1[2 * k], p.1[2 * k + 1]); let _ = l.remove(p.1[2 * k + 1]) }
+            l
+        }.to_vec())
+        "persistent.list_versions" => {
+            let (l, all) = time(mut c, [(listed(20000), i[0].xs.clone())]) { p =>
+                let l = p.0.clone()
+                let all: Vec<persistent.Version> = Vec.with_capacity(p.1.len())
+                for x in p.1 { all.push(l.save()); let _ = l.set(x, x + 1) }
+                (l, all)
+            }
+            for k in 0..1000 { let x = i[0].xs[k]; let .Ok(old) = try l.at(all[k]) else { return false }; o.seen(old.get_view(x)) }
+            o.nums(l.to_vec())
+        }
+        "persistent.list_join" => {
+            let .Ok(l) = try time(mut c, [(listed(20000), i[0].xs.clone())]) { p =>
+                let l = p.0.clone()
+                for x in p.1 { let r = l.split_off(x); let left = l.save(); l.restore(r)?; l.append(left)?; let _ = l.forget(r); let _ = l.forget(left) }
+                l
+            } else { return false }
+            o.nums(l.to_vec())
+        }
+        "persistent.sorted_check" => { let done: Option<()> = try sorted_check(i[0], mut o); if done is .None { o.text("failed") } }
+        "persistent.sorted_insert" => pairs_of(time(mut c, i) { i =>
+            let m: persistent.SortedMap<u64, u64> = persistent.SortedMap.new()
+            for x in i.xs { let _ = m.insert(x, x + 1) }
+            m
+        }, mut o)
+        "persistent.sorted_get" => o.num(time(mut c, [(sorted_of(i[0].xs), i[0].xs.clone())]) { p =>
+            let sum = 0u64
+            for x in p.1 { sum = mix(sum, match p.0.get_view(x ^ (x & 1)) { .Some(v) => v.to_owned(), .None => 7 }) }
+            sum
+        })
+        "persistent.sorted_remove" => o.num(time(mut c, [(sorted_of(i[0].xs), i[0].xs.clone())]) { p =>
+            let (m, sum) = (p.0.clone(), 0u64)
+            for x in p.1 { sum = mix(sum, m.remove(x) ?? 7) }
+            sum
+        })
+        "persistent.sorted_walk" => o.num(time(mut c, [sorted_of(i[0].xs)]) { m => let sum = 0u64; m.for_each() { k, v => sum = mix(sum, k ^ v) }; sum })
+        "persistent.sorted_versions" => {
+            let xs = i[0].xs[..1000].to_vec()
+            let (m, all) = time(mut c, [(sorted_of(i[0].xs[1000..]), xs.clone())]) { p =>
+                let m = p.0.clone()
+                let all: Vec<persistent.Version> = Vec.with_capacity(p.1.len())
+                for x in p.1 { all.push(m.save()); let _ = m.insert(x, 1) }
+                (m, all)
+            }
+            for k in 0..1000 { let .Ok(old) = try m.at(all[k]) else { return false }; o.num(old.len()); o.flag(old.contains(xs[k])) }
+            pairs_of(m, mut o)
+        }
+        "persistent.sorted_union" => {
+            let b: persistent.SortedMap<u64, u64> = persistent.SortedMap.from_vec([(x, 10000u64) for x in i[0].xs[10000..]])
+            let other = b.save()
+            b.clear()
+            for x in i[0].xs[..10000] { let _ = b.insert(x, 0) }
+            let .Ok(m) = try time(mut c, [(b, other)]) { p => let m = p.0.clone(); m.union(p.1)?; m } else { return false }
+            pairs_of(m, mut o)
+        }
+        "persistent.sorted_diff" => {
+            let m = sorted_of(i[0].xs[20..])
+            let from = m.save()
+            for k in 0..20u64 { if k % 2 == 0 { let _ = m.insert(i[0].xs[k], 1) } else { let _ = m.remove(i[0].xs[k * 400]) } }
+            let to = m.save()
+            let .Ok(sum) = try time(mut c, [(m, from, to)]) { p =>
+                let sum = 0u64
+                p.0.diff(p.1, p.2) { change => sum = mix(sum, match change { .Added(k, _) => k << 1, .Removed(k, _) => k << 1 | 1, .Changed(_, _, v) => v ^ 5 }) }?
+                sum
+            } else { return false }
+            o.num(sum)
+        }
+        "persistent.hash_check" => { let done: Option<()> = try hash_check(i[0], mut o); if done is .None { o.text("failed") } }
+        "persistent.hash_insert" => loose_of(time(mut c, i) { i =>
+            let m: persistent.HashMap<u64, u64> = persistent.HashMap.new()
+            for x in i.xs { let _ = m.insert(x, x + 1) }
+            m
+        }.to_vec(), mut o)
+        "persistent.hash_get" => o.num(time(mut c, [(hash_of(i[0].xs), i[0].xs.clone())]) { p =>
+            let sum = 0u64
+            for x in p.1 { sum = mix(sum, match p.0.get_view(x ^ (x & 1)) { .Some(v) => v.to_owned(), .None => 7 }) }
+            sum
+        })
+        "persistent.hash_remove" => o.num(time(mut c, [(hash_of(i[0].xs), i[0].xs.clone())]) { p =>
+            let (m, sum) = (p.0.clone(), 0u64)
+            for x in p.1 { sum = mix(sum, m.remove(x) ?? 7) }
+            sum
+        })
+        "persistent.hash_walk" => o.num(time(mut c, [hash_of(i[0].xs)]) { m => let sum = 0u64; m.for_each() { k, v => sum += k ^ v }; sum })
+        "persistent.hash_versions" => {
+            let xs = i[0].xs[..1000].to_vec()
+            let (m, all) = time(mut c, [(hash_of(i[0].xs[1000..]), xs.clone())]) { p =>
+                let m = p.0.clone()
+                let all: Vec<persistent.Version> = Vec.with_capacity(p.1.len())
+                for x in p.1 { all.push(m.save()); let _ = m.insert(x, 1) }
+                (m, all)
+            }
+            for k in 0..1000 { let .Ok(old) = try m.at(all[k]) else { return false }; o.num(old.len()); o.flag(old.contains(xs[k])) }
+            loose_of(m.to_vec(), mut o)
+        }
+        "persistent.hash_union" => {
+            let b: persistent.HashMap<u64, u64> = persistent.HashMap.new()
+            for x in i[0].xs[10000..] { let _ = b.insert(x, 10000) }
+            let other = b.save()
+            b.clear()
+            for x in i[0].xs[..10000] { let _ = b.insert(x, 0) }
+            let .Ok(m) = try time(mut c, [(b, other)]) { p => let m = p.0.clone(); m.union(p.1)?; m } else { return false }
+            loose_of(m.to_vec(), mut o)
+        }
+        "persistent.hash_words" => {
+            let words: Vec<str> = ["word-${x * x}" for x in i[0].xs]
+            let all = time(mut c, [words]) { words =>
+                let m: persistent.HashMap<str, u64> = persistent.HashMap.new()
+                for w in words { let is_old = m.edit(w) { mut n => n += 1 }; if !is_old { let _ = m.insert(w.clone(), 1) } }
+                m
+            }.to_vec()
+            all.sort_by { a, b => a.0.cmp(b.0) }
+            for p in all { o.text(p.0); o.num(p.1) }
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn hash_of(xs: [u64]) -> persistent.HashMap<u64, u64> { let m: persistent.HashMap<u64, u64> = persistent.HashMap.new(); for x in xs { let _ = m.insert(x, x + 1) }; m }
+priv fn loose_of(move all: Vec<(u64, u64)>, mut o: Out) { all.sort(); for p in all { o.num(p.0); o.num(p.1) } }
+
+priv fn hash_check(i: Input, mut o: Out) fails { NotFound } {
+    let m: persistent.HashMap<u64, u64> = persistent.HashMap.new()
+    let kept: Vec<persistent.Version> = []
+    for x in i.xs {
+        let s = change(i, x)
+        let at = if kept.is_empty() { 0 } else { s.at % kept.len() }
+        let has = kept.len() > 0
+        match s.op % 24 {
+            0 | 1 | 2 | 3 | 4 | 5 => for k in keys_of(i, s) { o.maybe(m.insert(k, s.x % 3)) }
+            6 | 7 | 8 => for k in keys_of(i, s) { o.maybe(m.remove(k)) }
+            9 | 10 => kept.push(m.save())
+            11 | 12 => if has { m.restore(kept[at])? }
+            13 => if has { let _ = m.forget(kept.swap_remove(at)?) }
+            14 => m.retain() { k, v => (k + v) % 3 != s.x % 3 }
+            15 => if has { m.union(kept[at])? }
+            16 => if has { m.intersection(kept[at])? }
+            17 => if has { m.difference(kept[at])? }
+            18 => if has { m.symmetric_difference(kept[at])? }
+            19 => if has { m.union_with(kept[at]) { _, a, b => a * 2 + b }? }
+            20 | 21 => if has { let b = m.at(kept[at])?; o.flag(m.now().is_submap(b)); o.flag(b.is_submap(m.now())); o.flag(m.now() == b) }
+            _ => for k in keys_of(i, s) { o.seen(m.get_view(k)); let _ = m.edit(k) { mut v => v += 1 } }
+        }
+        o.num(m.len())
+    }
+    for v in kept { loose_of(m.at(v)?.to_vec(), mut o); o.text("/") }
+    loose_of(m.to_vec(), mut o)
+    let set = persistent.HashSet.from_vec([k / 3 for k in m.keys()])
+    let all = set.to_vec()
+    all.sort()
+    o.num(set.len())
+    o.nums(all)
+}
+
+priv fn sorted_of(xs: [u64]) -> persistent.SortedMap<u64, u64> { let m: persistent.SortedMap<u64, u64> = persistent.SortedMap.new(); for x in xs { let _ = m.insert(x, x + 1) }; m }
+priv fn pairs_of(m: persistent.SortedMap<u64, u64>, mut o: Out) { m.for_each() { k, v => o.num(k); o.num(v) } }
+
+// その手順で触るキーを、many 個。
+priv fn keys_of(i: Input, s: Change) -> Vec<u64> { Vec.from_fn(s.many % 100) { k => (s.at + (if s.op % 3 == 0 { k } else { k * k * 31 + s.x * k })) % i.n } }
+
+priv fn Out.pair(mut o: Out, x: Option<(view u64, view u64)>) { match x { .Some(x) => { o.num(x.0); o.num(x.1) }, .None => o.text("-") } }
+
+priv fn sorted_check(i: Input, mut o: Out) fails { NotFound } {
+    let m: persistent.SortedMap<u64, u64> = persistent.SortedMap.new()
+    let kept: Vec<persistent.Version> = []
+    for x in i.xs {
+        let s = change(i, x)
+        let at = if kept.is_empty() { 0 } else { s.at % kept.len() }
+        let has = kept.len() > 0
+        match s.op % 24 {
+            0 | 1 | 2 | 3 | 4 => for k in keys_of(i, s) { o.maybe(m.insert(k, s.x % 3)) }
+            5 | 6 | 7 => for k in keys_of(i, s) { o.maybe(m.remove(k)) }
+            8 => for _ in 0..s.many % 60 { o.maybe(match m.remove_first() { .Some(x) => .Some(x.1), .None => .None }) }
+            9 => for _ in 0..s.many % 60 { o.maybe(match m.remove_last() { .Some(x) => .Some(x.1), .None => .None }) }
+            10 | 11 => kept.push(m.save())
+            12 => if has { m.restore(kept[at])? }
+            13 => if has { let _ = m.forget(kept.swap_remove(at)?) }
+            14 => { o.maybe(m.remove(s.at % i.n)); kept.push(m.split_off(s.at % i.n)) }
+            15 => if has { m.union(kept[at])? }
+            16 => if has { m.intersection(kept[at])? }
+            17 => if has { m.difference(kept[at])? }
+            18 => if has { m.symmetric_difference(kept[at])? }
+            19 => if has { m.union_with(kept[at]) { _, a, b => a * 2 + b }? }
+            20 => { let k = s.x % (m.len() + 1); if s.at % 2 == 0 { m.truncate(k) } else { m.drop_front(k) } }
+            21 => if has {
+                let now = m.save()
+                m.diff(kept[at], now) { change => match change {
+                    .Added(k, v) => { o.text("+"); o.num(k); o.num(v) }
+                    .Removed(k, v) => { o.text("-"); o.num(k); o.num(v) }
+                    .Changed(k, old, new) => { o.text("="); o.num(k); o.num(old); o.num(new) }
+                } }?
+                let _ = m.forget(now)
+                o.flag(m.now().is_submap(m.at(kept[at])?))
+                o.flag(m.now() == m.at(kept[at])?)
+            }
+            22 => {
+                let (a, b) = (std.num.min(s.at % i.n, s.x % i.n), std.num.max(s.at % i.n, s.x % i.n))
+                m.for_each_range(.Included(a), .Excluded(b)) { k, v => o.num(k); o.num(v) }
+                m.for_each_range(.Unbounded, .Included(a)) { k, v => o.num(k); o.num(v) }
+                m.for_each_range(.Excluded(b), .Unbounded) { k, v => o.num(k); o.num(v) }
+            }
+            _ => {
+                for k in keys_of(i, s) { o.seen(m.get_view(k)); o.pair(m.get_prev(k)); o.pair(m.get_next(k)); let _ = m.edit(k) { mut v => v += 1 } }
+                o.pair(m.first())
+                o.pair(m.last())
+            }
+        }
+        o.num(m.len())
+    }
+    for v in kept { m.at(v)?.for_each() { k, v => o.num(k); o.num(v) }; o.text("/") }
+    pairs_of(m, mut o)
+    persistent.SortedSet.from_vec(m.keys()).for_each_range(.Included(i.n / 2), .Unbounded) { k => o.num(k) }
+}
+
+priv fn list_check(i: Input, mut o: Out) fails { NotFound } {
+    let l: persistent.List<u64> = persistent.List.new()
+    let kept: Vec<persistent.Version> = []
+    for step in i.xs {
+        let c = change(i, step)
+        let (op, many, at, x) = (c.op, c.many, c.at, c.x)
+        let n = l.len()
+        match op % 24 {
+            0 | 1 | 2 => for k in 0..many { l.push(x + k) }
+            3 => for k in 0..many { l.push_front(x + k) }
+            4 => for _ in 0..many { o.maybe(l.pop()) }
+            5 => for _ in 0..many { o.maybe(l.pop_front()) }
+            6 | 7 => for k in 0..many / 8 { l.insert((at + k * k * 7) % (l.len() + 1), x + k) }
+            8 | 9 => for k in 0..many / 8 { if l.len() > 0 { o.maybe(l.remove((at + k * k * 7) % l.len())) } }
+            10 => if n > 0 { o.num(l.set(at % n, x)); l.swap(x % n, many % n) }
+            11 | 12 => kept.push(l.save())
+            13 => if kept.len() > 0 { l.restore(kept[at % kept.len()])? }
+            14 => if kept.len() > 0 { let _ = l.forget(kept.swap_remove(at % kept.len())?) }
+            15 | 16 => kept.push(l.split_off(at % (n + 1)))
+            17 | 18 => if kept.len() > 0 && n < 50000 { l.append(kept[at % kept.len()])? }
+            19 => { let (a, b) = (at % (n + 1), x % (n + 1)); kept.push(l.take_out(std.num.min(a, b), std.num.max(a, b))) }
+            20 => match many % 5 {
+                0 => l.retain() { y => y % 3 != 1 }
+                1 => l.sort()
+                2 => l.sort_by() { a, b => b.cmp(a) }
+                3 => l.truncate(at % (n + 1))
+                _ => l.drop_front(at % (n + 1))
+            }
+            21 => { o.maybe(l.index_of(x + many)); o.seen(l.first()); o.seen(l.last()) }
+            22 => { l.sort(); match l.binary_search(x) { .Ok(k) => o.seen(l.get_view(k)), .Err(k) => o.num(k) }; l.insert_sorted(x) }
+            _ => for k in 0..many { o.seen(l.get_view(at + k * 13)) }
+        }
+        o.num(l.len())
+    }
+    for v in kept { l.at(v)?.for_each() { x => o.num(x) }; o.text("/") }
+    l.for_each() { x => o.num(x) }
+}

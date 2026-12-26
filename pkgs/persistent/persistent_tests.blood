@@ -1,0 +1,360 @@
+namespace persistent
+
+// 乱数の種を 1 つ進める。
+priv fn next(mut seed: u64) -> u64 { seed = std.hash.mix64(seed); seed >> 8 }
+
+// 節の埋まり方と数、参照数が合っているかを調べる。どこからも指されない節が残っていれば見つかる。
+priv struct Count { leaves: Vec<u32>, forks: Vec<u32> }
+
+priv fn tally<T>(nodes: Nodes<T>, node: u32, h: u32, is_root: bool, mut c: Count) -> u64 {
+    if h == 0 {
+        c.leaves[node.to_u64()] += 1
+        let n = nodes.leaves.nodes[node.to_u64()].len()
+        assert n > 0 && n <= LEAF && (is_root || n >= LEAF_MIN)
+        return n
+    }
+    c.forks[node.to_u64()] += 1
+    let f = nodes.forks.nodes[node.to_u64()]
+    if c.forks[node.to_u64()] > 1 { return f.ends[f.n].to_u64() }
+    assert f.n <= FORK && f.n >= (if is_root { 2 } else { FORK_MIN })
+    let total = 0u64
+    for k in 0..f.n {
+        assert f.ends[k].to_u64() == total
+        total += tally(nodes, f.kids[k], h - 1, false, mut c)
+    }
+    assert f.ends[f.n].to_u64() == total
+    total
+}
+
+priv fn check_list<T>(l: List<T>) {
+    let c = Count { leaves: Vec.filled(l.nodes.leaves.refs.len(), 0u32), forks: Vec.filled(l.nodes.forks.refs.len(), 0u32) }
+    let shapes: Vec<Shape> = [l.now]
+    for s in l.saved.shapes { if s is .Some(shape) { shapes.push(shape) } }
+    for s in shapes {
+        if s.head != NONE { c.leaves[s.head.to_u64()] += 1; assert l.nodes.leaves.nodes[s.head.to_u64()].len() == s.heads } else { assert s.heads == 0 }
+        if s.tail != NONE { c.leaves[s.tail.to_u64()] += 1; assert l.nodes.leaves.nodes[s.tail.to_u64()].len() == s.tails } else { assert s.tails == 0 }
+        let size = if s.root == NONE { 0 } else { tally(l.nodes, s.root, s.height, true, mut c) }
+        assert s.len == s.heads + size + s.tails
+    }
+    assert c.leaves == l.nodes.leaves.refs && c.forks == l.nodes.forks.refs
+    assert l.nodes.leaves.free.len() == c.leaves.count { n => n == 0 }
+    assert l.nodes.forks.free.len() == c.forks.count { n => n == 0 }
+}
+
+test "a list behaves like a vector, in every version" {
+    let checked = 0u64
+    for round in 0..40u64 {
+        let seed = round + 1
+        let l: List<u64> = List.new()
+        let model: Vec<u64> = []
+        let kept: Vec<(Version, Vec<u64>)> = []
+        for step in 0..300u64 {
+            let x = next(mut seed) % 1000
+            let n = model.len()
+            match next(mut seed) % 16 {
+                0 | 1 => { for i in 0..x { l.push(i); model.push(i) } }
+                2 => { for i in 0..x / 4 { l.push_front(i); model.insert(0, i)? } }
+                3 | 4 => { for _ in 0..x / 3 { assert l.pop() == model.try_pop() } }
+                5 => { for _ in 0..x / 9 { assert l.pop_front() == model.try_remove(0) } }
+                6 | 7 => { for _ in 0..x / 9 { let i = next(mut seed) % (model.len() + 1); l.insert(i, x); model.insert(i, x)? } }
+                8 | 9 => { for _ in 0..x / 9 { let i = next(mut seed) % (model.len() + 1); assert l.remove(i) == model.try_remove(i) } }
+                10 => { if n > 0 { let (i, j) = (x % n, next(mut seed) % n); assert l.set(i, 7) == model[i]; model[i] = 7; l.swap(i, j); model.swap(i, j) } }
+                11 => { kept.push((l.save(), model.clone())) }
+                12 => { if kept.len() > 0 { let i = x % kept.len(); l.restore(kept[i].0)?; model = kept[i].1.clone() } }
+                13 => { if kept.len() > 0 { let i = x % kept.len(); assert l.forget(kept[i].0) && !l.forget(kept[i].0); let _ = kept.swap_remove(i)? } }
+                14 => { let i = next(mut seed) % (n + 1); let v = l.split_off(i); let rest = model.view_of()[i..].to_vec(); model.truncate(i); kept.push((v, move rest)) }
+                _ => { if kept.len() > 0 && n < 20000 { let i = x % kept.len(); l.append(kept[i].0)?; model.append_cloned(kept[i].1) } }
+            }
+            if step % 10 == 0 {
+                check_list(l)
+                checked += 1
+                assert l.to_vec() == model
+                for k in kept { assert l.at(k.0)?.to_vec() == k.1 }
+                for i in 0..model.len() { assert l.get_view(i) is .Some(y) && y == model[i] }
+                assert l.get_view(model.len()) is .None
+            }
+        }
+    }
+    assert checked == 1200
+}
+
+priv fn tally_sorted(t: Tree<u64, u64>, top: Top, is_root: bool, lo: u64, hi: u64, mut c: Count) -> u64 {
+    let id = top.root.to_u64()
+    if top.height == 0 {
+        c.leaves[id] += 1
+        let (n, keys) = (t.leaves.nodes[id].keys.len(), t.leaves.nodes[id].keys.view_of())
+        assert n == t.leaves.nodes[id].values.len() && n > 0 && n <= KEYS && (is_root || n >= KEYS_MIN)
+        for i in 0..n { assert keys[i] >= lo && keys[i] < hi && (i == 0 || keys[i - 1] < keys[i]) }
+        return n
+    }
+    c.forks[id] += 1
+    let keys = t.twigs.nodes[id].keys.view_of()
+    let n = keys.len() + 1
+    assert n <= KIDS && n >= (if is_root { 2 } else { KIDS_MIN })
+    if c.forks[id] > 1 { return t.twigs.nodes[id].size }
+    let size = 0u64
+    for k in 0..n { size += tally_sorted(t, Top { root: t.twigs.nodes[id].kids[k], height: top.height - 1 }, false, if k == 0 { lo } else { keys[k - 1] }, if k + 1 == n { hi } else { keys[k] }, mut c) }
+    assert size == t.twigs.nodes[id].size
+    size
+}
+
+priv fn check_sorted(m: SortedMap<u64, u64>) {
+    let c = Count { leaves: Vec.filled(m.tree.leaves.refs.len(), 0u32), forks: Vec.filled(m.tree.twigs.refs.len(), 0u32) }
+    let tops: Vec<Top> = [m.now]
+    for s in m.saved.shapes { if s is .Some(top) { tops.push(top) } }
+    for top in tops { if top.root != NONE { let _ = tally_sorted(m.tree, top, true, 0, 1 << 60, mut c) } }
+    assert c.leaves == m.tree.leaves.refs && c.forks == m.tree.twigs.refs
+    assert m.tree.leaves.free.len() == c.leaves.count { n => n == 0 }
+    assert m.tree.twigs.free.len() == c.forks.count { n => n == 0 }
+}
+
+priv fn spot(model: [(u64, u64)], k: u64) -> u64 { let i = 0u64; while i < model.len() && model[i].0 < k { i += 1 }; i }
+
+priv fn model_insert(mut model: Vec<(u64, u64)>, k: u64, v: u64) -> Option<u64> {
+    let i = spot(model, k)
+    if i < model.len() && model[i].0 == k { let old = model[i].1; model[i].1 = v; return .Some(old) }
+    insert_item(mut model, i, (k, v))
+    .None
+}
+
+test "a sorted map behaves like a sorted vector, in every version" {
+    let checked = 0u64
+    for round in 0..40u64 {
+        let seed = round + 1
+        let m: SortedMap<u64, u64> = SortedMap.new()
+        let model: Vec<(u64, u64)> = []
+        let kept: Vec<(Version, Vec<(u64, u64)>)> = []
+        let wide = [100u64, 1000, 5000][round % 3]
+        for step in 0..150u64 {
+            let x = next(mut seed) % 200
+            let k = next(mut seed) % wide
+            let i = if kept.is_empty() { 0 } else { x % kept.len() }
+            let n = model.len()
+            match next(mut seed) % 17 {
+                0 | 1 | 2 => for _ in 0..x { let (k, v) = (next(mut seed) % wide, next(mut seed) % 4); assert m.insert(k, v) == model_insert(mut model, k, v) }
+                3 => for j in 0..x { assert m.insert(k + j, j) == model_insert(mut model, k + j, j) }
+                4 | 5 => for _ in 0..x {
+                    let k = next(mut seed) % wide
+                    let i = spot(model, k)
+                    assert m.remove_entry(k) == (if i < model.len() && model[i].0 == k { remove_item(mut model, i) } else { .None })
+                }
+                6 => for _ in 0..x / 8 { assert m.remove_first() == remove_item(mut model, 0); assert m.remove_last() == model.try_pop() }
+                7 | 8 => kept.push((m.save(), model.clone()))
+                9 => if kept.len() > 0 { m.restore(kept[i].0)?; model = kept[i].1.clone() }
+                10 => if kept.len() > 0 { assert m.forget(kept[i].0) && !m.forget(kept[i].0); let _ = kept.swap_remove(i)? }
+                11 => { let at = spot(model, k); let v = m.split_off(k); let rest = model.view_of()[at..].to_vec(); model.truncate(at); kept.push((v, move rest)) }
+                12 => if kept.len() > 0 {
+                    let other = kept[i].1.clone()
+                    let (left, right, both) = [(true, true, true), (false, false, true), (true, false, false), (true, true, false)][k % 4]
+                    match k % 4 { 0 => m.union(kept[i].0)?, 1 => m.intersection(kept[i].0)?, 2 => m.difference(kept[i].0)?, _ => m.symmetric_difference(kept[i].0)? }
+                    let out: Vec<(u64, u64)> = []
+                    for a in model { let at = spot(other, a.0); let is_both = at < other.len() && other[at].0 == a.0; if if is_both { both } else { left } { out.push(a) } }
+                    if right { for b in other { let at = spot(model, b.0); if at == model.len() || model[at].0 != b.0 { let _ = model_insert(mut out, b.0, b.1) } } }
+                    model = move out
+                }
+                13 => if n > 0 { let at = x % n; assert m.edit(model[at].0) { mut v => v += 1 }; model[at].1 += 1 }
+                14 => if x % 2 == 0 { m.truncate(k); model.truncate(k) } else { let at = k % (n + 1); m.drop_front(at); model = model.view_of()[at..].to_vec() }
+                15 => if kept.len() > 0 {
+                    let j = k % kept.len()
+                    let (a, b) = (kept[i].1.clone(), kept[j].1.clone())
+                    let seen: Vec<(u64, Option<u64>, Option<u64>)> = []
+                    m.diff(kept[i].0, kept[j].0) { change => seen.push(match change { .Added(k, v) => (k.to_owned(), .None, .Some(v.to_owned())), .Removed(k, v) => (k.to_owned(), .Some(v.to_owned()), .None), .Changed(k, v, w) => (k.to_owned(), .Some(v.to_owned()), .Some(w.to_owned())) }) }?
+                    let want: Vec<(u64, Option<u64>, Option<u64>)> = []
+                    let (p, q) = (0u64, 0u64)
+                    while p < a.len() || q < b.len() {
+                        if q == b.len() || (p < a.len() && a[p].0 < b[q].0) { want.push((a[p].0, .Some(a[p].1), .None)); p += 1 }
+                        else if p == a.len() || b[q].0 < a[p].0 { want.push((b[q].0, .None, .Some(b[q].1))); q += 1 }
+                        else { if a[p].1 != b[q].1 { want.push((a[p].0, .Some(a[p].1), .Some(b[q].1))) }; p += 1; q += 1 }
+                    }
+                    assert seen == want
+                }
+                _ => {
+                    let (at, end) = (spot(model, k), spot(model, k + x))
+                    let seen: Vec<(u64, u64)> = []
+                    m.for_each_range(.Included(k), .Excluded(k + x)) { k, v => seen.push((k, v)) }
+                    assert seen.view_of() == model.view_of()[at..end]
+                    let there = at < n && model[at].0 == k
+                    assert m.contains(k) == there
+                    assert m.get_next(k) is .None == (at == n) && m.get_prev(k) is .None == (at == 0 && !there)
+                    if m.get_next(k) is .Some(x) { assert x.0 == model[at].0 && x.1 == model[at].1 }
+                    if m.get_prev(k) is .Some(x) { assert x.0 == model[if there { at } else { at - 1 }].0 }
+                    if n > 0 { assert m.nth(at % n) is .Some(x) && x.0 == model[at % n].0 }
+                }
+            }
+            if step % 5 == 0 {
+                check_sorted(m)
+                checked += 1
+                assert m.to_vec() == model && m.len() == model.len()
+                for k in kept { assert m.at(k.0)?.to_vec() == k.1 }
+                for x in model { assert m.get_view(x.0) is .Some(v) && v == x.1 }
+            }
+        }
+    }
+    assert checked == 1200
+}
+
+test "sorted maps and sets are built from vectors" {
+    for n in 0..200u64 {
+        let m = SortedMap.from_vec(Vec.from_fn(n * 7) { k => (k, k * 2) })
+        check_sorted(m)
+        assert m.to_vec() == Vec.from_fn(n * 7) { k => (k, k * 2) }
+    }
+    let pairs: Vec<(u64, u64)> = [(3, 1), (1, 2), (3, 4)]
+    assert SortedMap.from_vec(move pairs).to_vec() == [(1, 2), (3, 4)]
+    let letters: Vec<str> = ["b", "a", "c", "a"]
+    let s = SortedSet.from_vec(move letters)
+    let old = s.save()
+    assert s.remove("b") && !s.remove("b") && s.insert("d") && !s.insert("a")
+    assert s.to_vec() == ["a", "c", "d"] && s.at(old)?.to_vec() == ["a", "b", "c"]
+    let now = s.save()
+    let seen = ""
+    s.diff(old, now) { x, is_new => seen.push(if is_new { "+" } else { "-" }); seen.push(x) }?
+    assert seen == "-b+d"
+    assert !s.at(old)?.is_subset(s.now()) && s.at(old)?.is_subset(s.at(old)?)
+}
+
+priv fn tally_hashed(t: Trie<u64, u64>, node: u32, level: u32, prefix: u32, mut c: Count) -> u64 {
+    if node < BEND {
+        c.leaves[node.to_u64()] += 1
+        let id = node.to_u64()
+        let (n, depth) = (t.bunches.nodes[id].keys.len(), t.bunches.nodes[id].depth)
+        assert n == t.bunches.nodes[id].values.len() && n <= ROOM
+        assert depth <= 5 * level && (level == 0 || depth > 5 * (level - 1))
+        for i in 0..n {
+            let tag = tag_of(t.bunches.nodes[id].keys[i])
+            assert t.bunches.nodes[id].tags[i] == tag
+            assert depth == 0 || tag >> (32 - depth) == prefix >> (32 - depth)
+        }
+        return n
+    }
+    let id = (node ^ BEND).to_u64()
+    c.forks[id] += 1
+    if c.forks[id] > 1 { return 0 }
+    let total = 0u64
+    for i in 0..32u64 {
+        let kid = t.bends.nodes[id].kids[i]
+        if is_new_kid(t, node ^ BEND, i) { total += tally_hashed(t, kid, level + 1, prefix | i.to_u32() << (27 - 5 * level), mut c) }
+        if kid < BEND { let run = width(t.bunches.nodes[kid.to_u64()].depth, level); assert t.bends.nodes[id].kids[i / run * run] == kid && t.bends.nodes[id].kids[i / run * run + run - 1] == kid }
+    }
+    total
+}
+
+priv fn check_hashed(m: HashMap<u64, u64>) {
+    let c = Count { leaves: Vec.filled(m.trie.bunches.refs.len(), 0u32), forks: Vec.filled(m.trie.bends.refs.len(), 0u32) }
+    let roots: Vec<Root> = [m.now]
+    for s in m.saved.shapes { if s is .Some(root) { roots.push(root) } }
+    for root in roots {
+        assert (root.node == NONE) == (root.len == 0)
+        if root.node != NONE { let _ = tally_hashed(m.trie, root.node, 0, 0, mut c) }
+    }
+    assert c.leaves == m.trie.bunches.refs && c.forks == m.trie.bends.refs
+    assert m.trie.bunches.free.len() == c.leaves.count { n => n == 0 }
+    assert m.trie.bends.free.len() == c.forks.count { n => n == 0 }
+}
+
+priv fn sorted_pairs(move v: Vec<(u64, u64)>) -> Vec<(u64, u64)> { v.sort(); v }
+
+test "a hash map behaves like a sorted map, in every version" {
+    let checked = 0u64
+    for round in 0..40u64 {
+        let seed = round + 1
+        let m: HashMap<u64, u64> = HashMap.new()
+        let model: SortedMap<u64, u64> = SortedMap.new()
+        let kept: Vec<(Version, Version)> = []
+        let wide = [30u64, 1000, 20000][round % 3]
+        for step in 0..150u64 {
+            let x = next(mut seed) % 400
+            let i = if kept.is_empty() { 0 } else { x % kept.len() }
+            match next(mut seed) % 16 {
+                0 | 1 | 2 | 3 => for _ in 0..x { let (k, v) = (next(mut seed) % wide, next(mut seed) % 4); assert m.insert(k, v) == model.insert(k, v) }
+                4 | 5 => for _ in 0..x { let k = next(mut seed) % wide; assert m.remove_entry(k) == model.remove_entry(k) }
+                6 => for k in model.keys() { if k % 8 != x % 8 { assert m.remove(k) == model.remove(k) } }
+                7 | 8 => kept.push((m.save(), model.save()))
+                9 => if kept.len() > 0 { m.restore(kept[i].0)?; model.restore(kept[i].1)? }
+                10 => if kept.len() > 0 { let old = kept.swap_remove(i)?; assert m.forget(old.0) && !m.forget(old.0) && model.forget(old.1) }
+                11 | 12 => if kept.len() > 0 { match next(mut seed) % 4 {
+                    0 => { m.union(kept[i].0)?; model.union(kept[i].1)? }
+                    1 => { m.intersection(kept[i].0)?; model.intersection(kept[i].1)? }
+                    2 => { m.difference(kept[i].0)?; model.difference(kept[i].1)? }
+                    _ => { m.symmetric_difference(kept[i].0)?; model.symmetric_difference(kept[i].1)? }
+                } }
+                13 => if kept.len() > 0 {
+                    let j = next(mut seed) % kept.len()
+                    let seen: Vec<(u64, Option<u64>, Option<u64>)> = []
+                    let want: Vec<(u64, Option<u64>, Option<u64>)> = []
+                    m.diff(kept[i].0, kept[j].0) { change => seen.push(parts(change)) }?
+                    model.diff(kept[i].1, kept[j].1) { change => want.push(parts(change)) }?
+                    seen.sort_by { a, b => a.0.cmp(b.0) }
+                    assert seen == want
+                    assert (m.at(kept[i].0)? == m.at(kept[j].0)?) == want.is_empty()
+                }
+                14 => for _ in 0..x { let k = next(mut seed) % wide; assert m.edit(k) { mut v => v += 1 } == model.edit(k) { mut v => v += 1 } }
+                _ => for _ in 0..x { let k = next(mut seed) % wide; assert m.contains(k) == model.contains(k) }
+            }
+            if step % 5 == 0 {
+                check_hashed(m)
+                checked += 1
+                assert m.len() == model.len() && sorted_pairs(m.to_vec()) == model.to_vec()
+                for k in kept { assert sorted_pairs(m.at(k.0)?.to_vec()) == model.at(k.1)?.to_vec() }
+            }
+        }
+    }
+    assert checked == 1200
+}
+
+priv fn parts(change: Change<u64, u64>) -> (u64, Option<u64>, Option<u64>) {
+    match change { .Added(k, v) => (k.to_owned(), .None, .Some(v.to_owned())), .Removed(k, v) => (k.to_owned(), .Some(v.to_owned()), .None), .Changed(k, v, w) => (k.to_owned(), .Some(v.to_owned()), .Some(w.to_owned())) }
+}
+
+// どのキーもハッシュが同じ。
+@derive(Eq)
+priv struct Clash { n: u64 }
+impl Hash for Clash { fn hash(k: Self) -> u64 { k.n % 2 } }
+
+test "keys with the same hash stay apart" {
+    let m: HashMap<Clash, u64> = HashMap.new()
+    for n in 0..100u64 { assert m.insert(Clash { n }, n) is .None }
+    let old = m.save()
+    for n in 0..100u64 { if n % 3 > 0 { assert m.remove(Clash { n }) is .Some(x) && x == n } }
+    for n in 0..110u64 {
+        assert m.contains(Clash { n }) == (n % 3 == 0 && n < 100)
+        assert m.at(old)?.get_view(Clash { n }) is .Some(_) == (n < 100)
+    }
+}
+
+test "an empty version differs in every key" {
+    let m: SortedMap<u64, u64> = SortedMap.from_vec([(k, k) for k in 0..2000u64])
+    let h: HashMap<u64, u64> = HashMap.from_vec([(k, k) for k in 0..2000u64])
+    let (full, hash_full) = (m.save(), h.save())
+    m.clear()
+    h.clear()
+    let (none, hash_none) = (m.save(), h.save())
+    let (added, removed, seen) = (0u64, 0u64, 0u64)
+    m.diff(none, full) { change => if change is .Added(k, _) && k == added { added += 1 } }?
+    m.diff(full, none) { change => if change is .Removed(k, _) && k == removed { removed += 1 } }?
+    h.diff(hash_none, hash_full) { change => if change is .Added(_, _) { seen += 1 } }?
+    h.diff(hash_full, hash_none) { change => if change is .Removed(_, _) { seen += 1 } }?
+    m.diff(none, none) { _ => seen += 1 }?
+    assert (added, removed, seen) == (2000, 2000, 4000)
+}
+
+test "a hash set keeps its versions" {
+    let s = HashSet.from_vec([x % 700 for x in 0..1000u64])
+    let old = s.save()
+    s.retain() { x => x % 2 == 0 }
+    assert s.len() == 350 && s.now().is_subset(s.at(old)?) && !s.at(old)?.is_subset(s.now())
+    let less = s.save()
+    assert s.insert(1) && !s.insert(1) && s.remove(1) && !s.remove(1)
+    let gone = 0u64
+    s.diff(old, less) { x, is_new => if !is_new && x % 2 == 1 { gone += 1 } }?
+    assert gone == 350
+    s.symmetric_difference(old)?
+    assert s.len() == 350 && !s.contains(0) && s.contains(1)
+    s.union(less)?
+    assert s == HashSet.from_vec([x for x in 0..700u64])
+    s.difference(less)?
+    s.intersection(less)?
+    assert s.is_empty() && s.at(less)?.len() == 350
+    s.restore(old)?
+    assert s.len() == 700 && s.forget(old) && !s.forget(old)
+}

@@ -1,0 +1,138 @@
+/// Lists, maps and sets that keep their older versions: a version costs next to nothing to save, and shares with the others all that did not change.
+namespace persistent
+
+/// Names a saved version of the collection that gave it.
+@derive(Copy, Eq, Hash, Show)
+pub struct Version { priv slot: u32, priv stamp: u32 }
+
+priv const NONE: u32 = 0xffff_ffff
+
+// 節の置き場。refs は、その節を指すものの数。1 ならその場で書き換えてよく、2 以上なら写してから変える。
+priv struct Pool<N> { nodes: Vec<N>, refs: Vec<u32>, free: Vec<u32> }
+
+priv fn new_pool<N>() -> Pool<N> { Pool { nodes: [], refs: [], free: [] } }
+
+@inline
+priv fn put_node<N>(mut p: Pool<N>, move node: N) -> u32 {
+    if p.free.try_pop() is .Some(id) {
+        p.nodes[id.to_u64()] = move node
+        p.refs[id.to_u64()] = 1
+        return id
+    }
+    let id = p.refs.len().to_u32()
+    p.nodes.push(move node)
+    p.refs.push(1)
+    id
+}
+
+@inline(always)
+priv fn share<N>(mut p: Pool<N>, id: u32) { if id != NONE { p.refs[id.to_u64()] += 1 } }
+
+@inline(always)
+priv fn is_shared<N>(p: Pool<N>, id: u32) -> bool { p.refs[id.to_u64()] > 1 }
+
+// 指すものが 1 つ減る。もう無ければ true を返すので、呼んだ側が中身を片付けて free に入れる。
+@inline
+priv fn unshare<N>(mut p: Pool<N>, id: u32) -> bool {
+    p.refs[id.to_u64()] -= 1
+    p.refs[id.to_u64()] == 0
+}
+
+// 葉は Vec で、片付けても場所を持ち続ける。次に使うときに確保し直さずに済む。
+@inline
+priv fn new_leaf<T>(mut p: Pool<Vec<T>>, room: u64) -> u32 {
+    if p.free.try_pop() is .Some(id) {
+        p.refs[id.to_u64()] = 1
+        return id
+    }
+    put_node(mut p, Vec.with_capacity(room))
+}
+
+priv fn drop_leaf<T>(mut p: Pool<Vec<T>>, id: u32) {
+    if id != NONE && unshare(mut p, id) {
+        p.nodes[id.to_u64()].clear()
+        p.free.push(id)
+    }
+}
+
+// 書き換えてよい葉の番号。ほかの版も指していれば写す。
+@inline
+priv fn own_leaf<T: Clone + Storable>(mut p: Pool<Vec<T>>, id: u32, room: u64) -> u32 {
+    if !is_shared(p, id) { return id }
+    let copy = new_leaf(mut p, room)
+    p.refs[id.to_u64()] -= 1
+    let items = std.mem.take(mut p.nodes[copy.to_u64()])
+    items.append_cloned(p.nodes[id.to_u64()])
+    p.nodes[copy.to_u64()] = move items
+    copy
+}
+
+// 残してある版。stamp は、番号を使い回したときに前の版と取り違えないための印。
+priv struct Saved<S> { shapes: Vec<Option<S>>, stamps: Vec<u32>, free: Vec<u32> }
+
+priv fn no_versions<S>() -> Saved<S> { Saved { shapes: [], stamps: [], free: [] } }
+
+priv fn any_version<S>(v: Saved<S>) -> bool { v.shapes.len() > v.free.len() }
+
+priv fn add_version<S: Copy>(mut v: Saved<S>, shape: S) -> Version {
+    if v.free.try_pop() is .Some(slot) {
+        v.shapes[slot.to_u64()] = .Some(shape)
+        return Version { slot, stamp: v.stamps[slot.to_u64()] }
+    }
+    v.shapes.push(.Some(shape))
+    v.stamps.push(0)
+    Version { slot: v.shapes.len().to_u32() - 1, stamp: 0 }
+}
+
+priv fn find_version<S: Copy>(v: Saved<S>, version: Version) -> S fails { NotFound } {
+    let slot = version.slot.to_u64()
+    if slot >= v.stamps.len() || v.stamps[slot] != version.stamp { fail NotFound {} }
+    match v.shapes[slot] { .Some(shape) => shape.clone(), .None => fail NotFound {} }
+}
+
+@overflow(wrap)
+priv fn remove_version<S: Copy>(mut v: Saved<S>, version: Version) -> Option<S> {
+    let shape: Option<S> = try find_version(v, version)
+    if shape is .Some(_) {
+        let slot = version.slot.to_u64()
+        v.shapes[slot] = .None
+        v.stamps[slot] += 1
+        v.free.push(version.slot)
+    }
+    shape
+}
+
+// Vec.insert は隣どうしを入れ替えていく。手元の 1 つと順に取り替えるほうが、読み書きが半分で済む。
+@inline
+priv fn insert_item<T: Storable>(mut v: Vec<T>, at: u64, move x: T) {
+    let last = pushed_along(mut v, at, move x)
+    v.push(move last)
+}
+// std.mem.swap は、大きなプログラムでは呼び出しのまま残ることがある。
+@inline(always)
+priv fn exchange<T: Storable>(mut a: T, mut b: T) {
+    let held = move a
+    a = move b
+    b = move held
+}
+// at から後ろを 1 つずつ後ろへずらし、あふれたものを返す。
+@inline
+priv fn pushed_along<T: Storable>(mut xs: [T], at: u64, move x: T) -> T {
+    let hold = move x
+    for i in at..xs.len() { exchange(mut xs[i], mut hold) }
+    hold
+}
+
+// 範囲の外なら何も取らない。
+@inline
+priv fn remove_item<T: Storable>(mut v: Vec<T>, at: u64) -> Option<T> {
+    if at >= v.len() { return .None }
+    let .Some(last) = v.try_pop() else { return .None }
+    .Some(pushed_back(mut v, at, move last))
+}
+@inline
+priv fn pushed_back<T: Storable>(mut xs: [T], at: u64, move x: T) -> T {
+    let (hold, i) = (move x, xs.len())
+    while i > at { i -= 1; exchange(mut xs[i], mut hold) }
+    hold
+}
