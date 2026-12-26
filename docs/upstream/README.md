@@ -10,7 +10,7 @@ Things that the ports in this repository would gain from, but that only [Blood](
 | --- | --- | --- |
 | `s.chars()` is slow on text that isn't ASCII | A new issue. A search on 26 December found none | [`str-chars.md`](str-chars.md) |
 | `push_u32_le` and the like are slow | A comment on [#2467](https://github.com/anomalyco/blood/issues/2467), about loops of `push` | [`vec-push.md`](vec-push.md) |
-| A third of a small `.wasm` is unrolled loops of `std` | A new issue. Nobody has searched for one yet | [`small-wasm.md`](small-wasm.md) |
+| Checking UTF-8 adds 5.9 KB to a `.wasm`, and small programs that handle text are larger than in Rust | A new issue. Nobody has searched for one yet | [`small-wasm.md`](small-wasm.md) |
 
 Each file is the text as it should appear, so it can be posted as it is:
 
@@ -19,7 +19,7 @@ gh issue create --repo anomalyco/blood --title '[std] `for c in s.chars()` takes
 ```
 
 ```bash
-gh issue create --repo anomalyco/blood --title '[std] Unrolled loops make up a third of small WebAssembly modules at `--opt z`' --body-file docs/upstream/small-wasm.md
+gh issue create --repo anomalyco/blood --title '[std] wasm32: UTF-8 validation adds 5.9 KB even with `--opt z`, and small text programs end up larger than in Rust' --body-file docs/upstream/small-wasm.md
 ```
 
 ```bash
