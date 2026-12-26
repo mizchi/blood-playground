@@ -5,7 +5,7 @@ An ahead-of-time (AOT) runtime that runs WebAssembly modules and components. The
 Written for [Blood](https://blood-lang.org/) 0.0.23. The `just` commands here run in a checkout of [the repository](https://github.com/mizchi/blood_libs).
 
 ```sh
-blood pkg add github:mizchi/blood_libs@wasm-v0.1.0 --path pkgs/wasm --caps Env,Fs,Process,Scheduler,Stdio --allow-ffi
+blood pkg add github:mizchi/blood_libs@wasm-v0.1.1 --path pkgs/wasm --caps Env,Fs,Process,Scheduler,Stdio --allow-ffi
 ```
 
 It starts Clang and the translated program, hence the long list. A project can have the command line below as its own program. It needs `ffi: Ffi {}` in its `package.blood` too.
