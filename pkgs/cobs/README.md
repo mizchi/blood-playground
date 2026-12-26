@@ -19,8 +19,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `decode` | 64 KiB | `cobs` 0.5.1 | 2.11 |
-| `encode` | 64 KiB | `cobs` 0.5.1 | 3.11 |
+| `decode` | 64 KiB | `cobs` 0.5.1 | 2.09 |
+| `encode` | 64 KiB | `cobs` 0.5.1 | 3.24 |
 <!-- /speed -->
 
 ## Licence

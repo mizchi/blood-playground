@@ -63,25 +63,25 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `hash_get` | Look up 10,000 keys in a hash map of 10,000 | `imbl` 7.1.0 | 1.67 |
+| `hash_get` | Look up 10,000 keys in a hash map of 10,000 | `imbl` 7.1.0 | 1.69 |
 | `hash_insert` | Put 10,000 keys into a hash map | `imbl` 7.1.0 | 1.04 |
-| `hash_remove` | Take 10,000 keys out of a hash map | `imbl` 7.1.0 | 1.13 |
+| `hash_remove` | Take 10,000 keys out of a hash map | `imbl` 7.1.0 | 1.11 |
 | `hash_union` | Put two hash maps of 10,000 together | `imbl` 7.1.0 | 1.07 |
-| `hash_versions` | Change a hash map of 10,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 1.97 |
-| `hash_walk` | Visit 10,000 keys of a hash map | `imbl` 7.1.0 | 4.16 |
-| `hash_words` | Count 20,000 words in a hash map | `imbl` 7.1.0 | 2.23 |
-| `list_edit` | Put 1,000 numbers into a list of 20,000 and take 1,000 out | `imbl` 7.1.0 | 111.51 |
-| `list_get` | Read 10,000 places in a list of 100,000 | `imbl` 7.1.0 | 1.00 |
-| `list_join` | Cut a list of 20,000 in two and join it the other way round, 200 times | `imbl` 7.1.0 | 15.85 |
-| `list_push` | Add 20,000 numbers to a list, and take them out in front | `imbl` 7.1.0 | 2.18 |
-| `list_versions` | Change a list of 20,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 5.29 |
-| `sorted_diff` | Find 20 changes between two versions of a sorted map of 10,000 | `imbl` 7.1.0 | 0.68 |
-| `sorted_get` | Look up 10,000 keys in a sorted map of 10,000 | `imbl` 7.1.0 | 0.84 |
+| `hash_versions` | Change a hash map of 10,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 2.17 |
+| `hash_walk` | Visit 10,000 keys of a hash map | `imbl` 7.1.0 | 4.12 |
+| `hash_words` | Count 20,000 words in a hash map | `imbl` 7.1.0 | 2.15 |
+| `list_edit` | Put 1,000 numbers into a list of 20,000 and take 1,000 out | `imbl` 7.1.0 | 110.86 |
+| `list_get` | Read 10,000 places in a list of 100,000 | `imbl` 7.1.0 | 1.01 |
+| `list_join` | Cut a list of 20,000 in two and join it the other way round, 200 times | `imbl` 7.1.0 | 15.94 |
+| `list_push` | Add 20,000 numbers to a list, and take them out in front | `imbl` 7.1.0 | 2.14 |
+| `list_versions` | Change a list of 20,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 5.16 |
+| `sorted_diff` | Find 20 changes between two versions of a sorted map of 10,000 | `imbl` 7.1.0 | 0.71 |
+| `sorted_get` | Look up 10,000 keys in a sorted map of 10,000 | `imbl` 7.1.0 | 0.85 |
 | `sorted_insert` | Put 10,000 keys into a sorted map | `imbl` 7.1.0 | 0.96 |
-| `sorted_remove` | Take 10,000 keys out of a sorted map | `imbl` 7.1.0 | 0.92 |
-| `sorted_union` | Put two sorted maps of 10,000 together | `imbl` 7.1.0 | 1.71 |
-| `sorted_versions` | Change a sorted map of 10,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 1.06 |
-| `sorted_walk` | Visit 10,000 keys in order | `imbl` 7.1.0 | 1.49 |
+| `sorted_remove` | Take 10,000 keys out of a sorted map | `imbl` 7.1.0 | 0.94 |
+| `sorted_union` | Put two sorted maps of 10,000 together | `imbl` 7.1.0 | 1.75 |
+| `sorted_versions` | Change a sorted map of 10,000 in 1,000 places, and keep every version | `imbl` 7.1.0 | 1.19 |
+| `sorted_walk` | Visit 10,000 keys in order | `imbl` 7.1.0 | 1.48 |
 <!-- /speed -->
 
 `list_edit` is so far apart because the crate cuts and joins the list for every insertion in the middle.

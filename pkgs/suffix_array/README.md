@@ -26,7 +26,7 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `sort` | Sort the suffixes of a text of 100 KB | `divsufsort` 2.0.0 | 1.43 |
+| `sort` | Sort the suffixes of a text of 100 KB | `divsufsort` 2.0.0 | 1.42 |
 <!-- /speed -->
 
 ## Differences from the crate

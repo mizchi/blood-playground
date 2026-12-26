@@ -58,6 +58,7 @@ The copyright and licence are those of the original crate. Where a crate offers 
 | etagere | 0.3.1 | MIT OR Apache-2.0 | Copyright 2020 Nicolas Silva<br>Copyright (c) 2020 Nicolas Silva |
 | fax | 0.2.7 | MIT | Copyright © 2021 The pdf-rs contributers. |
 | float-cmp | 0.10.0 | MIT | Copyright (c) 2014-2022 Optimal Computing (NZ) Ltd<br>Copyright (c) 2022-2025 Michael Dilger |
+| fsst | 15.0.0 | Apache-2.0 | Copyright The Lance Authors |
 | fst | 0.4.7 | Unlicense/MIT | Copyright (c) 2015 Andrew Gallant |
 | graphql-parser | 0.4.1 | MIT/Apache-2.0 | Copyright (c) 2017 The graphql-parser Developers |
 | grid | 0.18.0 | MIT | Copyright (c) 2020 Armin Becher |

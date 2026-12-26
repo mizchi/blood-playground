@@ -22,8 +22,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
 | `damerau` | Damerau-Levenshtein, 200 pairs of names | `strsim` 0.11.1 | 2.05 |
-| `jaro_winkler` | 200 pairs of names | `strsim` 0.11.1 | 2.03 |
-| `levenshtein` | 200 pairs of names | `strsim` 0.11.1 | 1.78 |
+| `jaro_winkler` | 200 pairs of names | `strsim` 0.11.1 | 1.95 |
+| `levenshtein` | 200 pairs of names | `strsim` 0.11.1 | 1.75 |
 <!-- /speed -->
 
 ## Differences from the crate

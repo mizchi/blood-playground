@@ -22,8 +22,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `build` | Build a trie of 4,000 paths | `zerotrie` 0.2.5 | 2.20 |
-| `get` | Look up 4,000 paths | `zerotrie` 0.2.5 | 1.10 |
+| `build` | Build a trie of 4,000 paths | `zerotrie` 0.2.5 | 2.19 |
+| `get` | Look up 4,000 paths | `zerotrie` 0.2.5 | 1.11 |
 <!-- /speed -->
 
 ## Differences from the crate
