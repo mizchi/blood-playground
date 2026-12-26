@@ -47,6 +47,7 @@ Package {
         Dep { name: "encoding" }
         Dep { name: "fax" }
         Dep { name: "flatbuffers" }
+        Dep { name: "fsst" }
         Dep { name: "fst" }
         Dep { name: "fuse_filter" }
         Dep { name: "gcm_siv" }

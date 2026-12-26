@@ -1,0 +1,132 @@
+/// Compresses many short texts so that each of them can be read alone. Up to 255 pieces of 1 to 8 bytes that occur often are replaced by one byte each.
+namespace fsst
+
+@derive(Copy, Eq, Show)
+pub enum Error {
+    /// The bytes are not a table.
+    BadTable
+    /// The places where the texts start do not rise, or go beyond the end of the data.
+    BadOffsets
+    /// A compressed text ends where one more byte has to follow.
+    CutShort
+    /// The result would take more than 4 GiB.
+    TooLong
+}
+
+/// The size in bytes of a stored table.
+pub const TABLE_SIZE: u64 = 2312
+
+/// The byte that stands before one that no piece covers.
+pub const ESCAPE: u8 = 255
+
+/// Below this size in bytes, `pack` and `compress` keep the data as it is.
+pub const LEAST_SIZE: u64 = 32768
+
+const MAGIC: u64 = 0x4653_5354
+
+// 列の先頭 8 バイトは、下から、語の数、番兵、suffix_lim、圧縮したかどうか、印。そのあとに語が 8 バイトずつと、長さが 1 バイトずつ並ぶ。
+priv fn head(count: u64, terminator: u64, suffixes: u64, on: bool) -> u64 {
+    MAGIC << 32 | (if on { 1 << 24 } else { 0 }) | (suffixes & 255) << 16 | (terminator & 255) << 8 | count
+}
+
+/// Reads compressed texts.
+pub struct Decoder { priv words: Vec<u64>, priv lens: Vec<u8>, priv head: u64 }
+
+/// Reads a table that `Encoder.to_bytes`, `Packed.table` or the crate made.
+pub fn Decoder.from_bytes(table: [u8]) -> Decoder fails { Error } {
+    if table.len() != TABLE_SIZE { fail .BadTable }
+    let head = std.bytes.load_u64_le(table, 0)
+    if head >> 32 != MAGIC { fail .BadTable }
+    let count = head & 255
+    let (words, lens): (Vec<u64>, Vec<u8>) = (Vec.filled(256, 0), Vec.filled(256, 0))
+    for k in 0..count {
+        words[k] = std.bytes.load_u64_le(table, 8 + 8 * k)
+        lens[k] = table[8 + 8 * count + k]
+        if lens[k] == 0 || lens[k] > 8 { fail .BadTable }
+    }
+    Decoder { words: move words, lens: move lens, head }
+}
+
+pub fn Decoder.to_bytes(d: Decoder) -> Vec<u8> {
+    let count = d.head & 255
+    let out: Vec<u8> = Vec.with_capacity(TABLE_SIZE)
+    out.push_u64_le(d.head)
+    for k in 0..count { out.push_u64_le(d.words[k]) }
+    out.push_bytes(d.lens[..count])
+    out.resize_u8(TABLE_SIZE, 0)
+    out
+}
+
+/// False for the table of texts that were kept as they are. Then `decode` only copies.
+pub fn Decoder.is_on(d: Decoder) -> bool { d.head >> 24 & 1 == 1 }
+
+/// One text. Bytes that the table does not know give nothing.
+pub fn Decoder.decode(d: Decoder, code: [u8]) -> Vec<u8> fails { Error } {
+    let out: Vec<u8> = []
+    d.decode_into(code, mut out)?
+    out
+}
+
+/// Adds the text to the end of `out`.
+pub fn Decoder.decode_into(d: Decoder, code: [u8], mut out: Vec<u8>) fails { Error } {
+    if !d.is_on() { return out.push_bytes(code) }
+    let to = out.len()
+    to = unpacked(d.words, d.lens, code, 0, code.len(), mut out, to)?
+    out.truncate(to)
+}
+
+// 8 つ組に要る場所。1 つで 15 バイトまでとしても収まる。
+const ROOM: u64 = 128
+
+// 255 を含むか。
+@inline(always)
+@overflow(wrap)
+priv fn escaped(codes: u64) -> bool { ((codes ^ std.u64.MAX) - 0x0101_0101_0101_0101) & codes & 0x8080_8080_8080_8080 != 0 }
+
+// 番号を 8 つまとめて開き、書いた長さを返す。most は 1 つの長さの上限で、実際の上限の 8 より大きくてよい。
+// out が 7 * most + 8 バイトあると分かれば、書くたびに範囲を調べる命令はなくなる。
+@inline(always)
+@overflow(wrap)
+priv fn eight(words: [u64], lens: [u8], most: u64, codes: u64, mut out: [u8]) -> u64 {
+    let n = 0u64
+    for k in 0u64..8 {
+        let c = codes >> 8 * k & 255
+        std.bytes.store_u64_le_slice(mut out, n, words[c])
+        n += lens[c].to_u64() & most
+    }
+    n
+}
+
+// code の at 番目から 8 バイト。足りない分は 0。
+@inline(always)
+priv fn load(code: [u8], at: u64) -> u64 requires at < code.len() {
+    let n = code.len() - at
+    if n >= 8 { std.bytes.load_u64_le(code, at) }
+    else if n >= 4 { std.bytes.load_u32_le(code, at).to_u64() | std.bytes.load_u32_le(code, at + n - 4).to_u64() << 8 * (n - 4) }
+    else { code[at].to_u64() | code[at + n / 2].to_u64() << 8 * (n / 2) | code[at + n - 1].to_u64() << 8 * (n - 1) }
+}
+
+// code[from..end] を out の start 番目から書き、次に書く場所を返す。out は足りなければ伸ばす。
+priv fn unpacked(words: [u64], lens: [u8], code: [u8], from: u64, end: u64, mut out: Vec<u8>, start: u64) -> u64 fails { Error } requires words.len() == 256 && lens.len() == 256 {
+    let (at, to) = (from, start)
+    while at < end {
+        if out.len() < to + ROOM { let more = 2 * out.len() + 3 * (end - at) + ROOM; out.resize_u8(more, 0) }
+        let (codes, left) = (load(code, at), std.num.min(end - at, 8))
+        // 255 があれば、そのうち初めのものの最上位のビットが、立ったビットのいちばん下になる。
+        let inside = std.u64.MAX >> 64 - 8 * left
+        let escapes = (codes ^ std.u64.MAX).wrapping_sub(0x0101_0101_0101_0101) & codes & 0x8080_8080_8080_8080 & inside
+        if escapes == 0 {
+            // 終わりより後ろは 255 にする。表の 255 番は長さ 0 なので、何も書かないのと同じになる。
+            to += eight(words, lens, 15, codes | inside ^ std.u64.MAX, mut out[to..to + ROOM])
+            at += left
+            continue
+        }
+        // 初めの 255 の前までを開き、次のバイトをそのまま写す。
+        let k = escapes.trailing_zeros() >> 3
+        to += eight(words, lens, 15, codes | std.u64.MAX << 8 * k, mut out[to..to + ROOM])
+        if k + 1 < left { out[to] = (codes >> 8 * k + 8 & 255).to_u8(); to += 1; at += k + 2 }
+        else if at + k + 1 < end { at += k }
+        else { fail .CutShort }
+    }
+    to
+}

@@ -28,7 +28,7 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
 | `insert` | Insert 20 columns and 20 rows, take 20 away | `grid` 0.18.0 | 0.85 |
-| `turn` | Turn a grid of 100 by 80 and flip it | `grid` 0.18.0 | 0.53 |
+| `turn` | Turn a grid of 100 by 80 and flip it | `grid` 0.18.0 | 0.50 |
 <!-- /speed -->
 
 ## Differences from the crate

@@ -1,0 +1,422 @@
+namespace fsst
+
+// 語。info は、下から、語より上にある余りのビット数（16 ビット）、番号（12 ビット）、長さ（4 ビット）。
+@derive(Copy, Eq)
+priv struct Piece { word: u64, info: u64 }
+
+const NONE: u64 = 511
+
+@inline(always)
+priv fn info(code: u64, len: u64) -> u64 { len << 28 | code << 16 | 64 - 8 * len }
+@inline(always)
+priv fn Piece.len(p: Piece) -> u64 { p.info >> 28 }
+@inline(always)
+priv fn Piece.code(p: Piece) -> u64 { p.info >> 16 & NONE }
+
+@inline(always)
+@overflow(wrap)
+priv fn slot(word: u64) -> u64 {
+    let p = (word & 0xff_ffff) * 2971215073
+    (p ^ p >> 15) & 1023
+}
+
+/// Compresses texts with one table.
+pub struct Encoder {
+    // 先頭の 2 バイトから引く、番号と長さ << 12。番号 511 は、そのまま写す 1 バイト。
+    priv shorts: Vec<u16>
+    // 先頭の 3 バイトから引く、3 バイト以上の語。
+    priv longs: Vec<Piece>
+    // 2 バイト以上の語には現れないバイト。文字列の終わりに置く。
+    priv terminator: u64
+    priv decoder: Decoder
+}
+
+/// Learns which pieces occur often. Text `k` is `data[offsets[k]..offsets[k + 1]]`. Of more than 16 KiB, a sample is read.
+pub fn Encoder.train(data: [u8], offsets: [u32]) -> Encoder fails { Error } {
+    checked(data, offsets)?
+    trained(data, offsets)
+}
+
+priv fn checked(data: [u8], offsets: [u32]) fails { Error } {
+    let last = 0u32
+    for at in offsets { if at < last { fail .BadOffsets }; last = at }
+    if last.to_u64() > data.len() { fail .BadOffsets }
+}
+
+const SAMPLE: u64 = 16384
+
+// 空でない文字列をつないだものと、それぞれの終わり。長ければ、乱数で選んで 16 KiB を超えるまで集める。
+// crate と同じ列になるように、乱数の作り方も合わせる。
+@overflow(wrap)
+priv fn sample(data: [u8], offsets: [u32]) -> (Vec<u8>, Vec<u32>) {
+    let (text, ends): (Vec<u8>, Vec<u32>) = (Vec.with_capacity(SAMPLE + 1024), [])
+    let count = offsets.len()
+    if count < 2 { return (text, ends) }
+    let source = std.rand.seeded(0x4653_5354_2026_0001 ^ data.len())
+    let s: [u64; 4] = [0; 4]
+    for k in 0..4 { s[k] = source.next() }
+    for k in (if data.len() <= SAMPLE { SAMPLE } else { 0 })..SAMPLE + count - 1 {
+        let i = k - SAMPLE
+        if k < SAMPLE {
+            let wide = roll(mut s) * count
+            i = wide >> 32
+            if wide & 0xffff_ffff > (1 << 32) - count && (wide & 0xffff_ffff) + (roll(mut s) * count >> 32) >> 32 != 0 { i += 1 }
+            i %= count - 1
+        }
+        let (from, to) = (offsets[i].to_u64(), offsets[i + 1].to_u64())
+        if from == to { continue }
+        text.push_bytes(data[from..to])
+        ends.push(text.len().to_u32())
+        if text.len() >= SAMPLE && data.len() > SAMPLE { break }
+    }
+    (text, ends)
+}
+
+// xoshiro256++ の上の 32 ビット。
+@overflow(wrap)
+priv fn roll(mut s: [u64; 4]) -> u64 {
+    let out = ((s[0] + s[3]).rotate_left(23) + s[0]) >> 32
+    let t = s[1] << 17
+    s[2] ^= s[0]
+    s[3] ^= s[1]
+    s[1] ^= s[2]
+    s[0] ^= s[3]
+    s[2] ^= t
+    s[3] = s[3].rotate_left(45)
+    out
+}
+
+// 作っている途中の列。番号 0..256 はバイトそのもの、256.. は加えた語。
+priv struct Draft {
+    // どちらも、番号と長さ << 12。shorts は、2 バイトの語がなければ 0。
+    bytes: Vec<u16>
+    shorts: Vec<u16>
+    longs: Vec<Piece>
+    pieces: Vec<Piece>
+}
+
+// 空いた場所には、そこへは来ない語を置き、空きかどうかを調べずに済ませる。
+@inline(always)
+priv fn vacant(at: u64) -> Piece { Piece { word: if at == 0 { 1 } else { 0 }, info: 0 } }
+priv fn no_longs() -> Vec<Piece> {
+    let out: Vec<Piece> = Vec.filled(1024, vacant(1))
+    out[0] = vacant(0)
+    out
+}
+
+priv fn Draft.new() -> Draft {
+    Draft {
+        bytes: [(1 << 12 | k).to_u16() for k in 0u64..256]
+        shorts: Vec.filled(65536, 0)
+        longs: no_longs()
+        pieces: [Piece { word: k, info: info(k, 1) } for k in 0u64..256]
+    }
+}
+
+priv fn Draft.clear(mut d: Draft) {
+    for k in 256..d.pieces.len() {
+        let p = d.pieces[k]
+        if p.len() == 1 { d.bytes[p.word] = (1 << 12 | p.word).to_u16() }
+        else if p.len() == 2 { d.shorts[p.word] = 0 }
+        else { let at = slot(p.word); d.longs[at] = vacant(at) }
+    }
+    d.pieces.truncate(256)
+}
+
+// 3 バイト以上で、置き場所が埋まっているときは加えない。
+priv fn Draft.add(mut d: Draft, piece: Piece) {
+    let (code, len) = (d.pieces.len(), piece.len())
+    let p = Piece { word: piece.word, info: info(code, len) }
+    if len == 1 { d.bytes[p.word] = (1 << 12 | code).to_u16() }
+    else if len == 2 { d.shorts[p.word] = (2 << 12 | code).to_u16() }
+    else {
+        let at = slot(p.word)
+        if d.longs[at].info != 0 { return }
+        d.longs[at] = p
+    }
+    d.pieces.push(p)
+}
+
+// ones は番号ごとの数、pairs は続いた 2 つの番号ごとの数。どちらも番号 511 は、数えないものの捨て場。
+// touched の初めの count 個は、pairs のうち 0 でなくなった場所。
+priv struct Counts { ones: Vec<u16>, pairs: Vec<u16>, touched: Vec<u32>, count: u64 }
+
+// 65535 で止める。
+@inline(always)
+priv fn count_up(mut xs: [u16], at: u64) -> u16 {
+    let x = xs[at]
+    xs[at] = x.wrapping_add(if x == 65535 { 0 } else { 1 })
+    x
+}
+@inline(always)
+priv fn pair_up(mut pairs: [u16], mut touched: [u32], mut count: u64, at: u64) {
+    let x = count_up(mut pairs, at)
+    touched[count] = at.to_u32()
+    count += if x == 0 { 1 } else { 0 }
+}
+
+// 語がまだないときの 1 周。どのバイトも、そのままの番号になる。
+@overflow(wrap)
+priv fn count_bytes(text: [u8], ends: [u32], mut ones: [u16], mut pairs: [u16], mut touched: [u32]) -> u64 requires ones.len() == 512 && pairs.len() == 262144 {
+    let (count, at) = (0u64, 0u64)
+    for end in ends {
+        let last = 511u64
+        while at < end.to_u64() {
+            let b = text[at].to_u64()
+            count_up(mut ones, b)
+            pair_up(mut pairs, mut touched, mut count, last << 9 | b)
+            last = b
+            at += 1
+        }
+    }
+    count
+}
+
+// どちらになるかは予想できないので、分岐させない。
+@inline(always)
+priv fn pick(first: bool, a: u64, b: u64) -> u64 {
+    let mask = if first { std.u64.MAX } else { 0 }
+    b ^ (a ^ b) & mask.black_box()
+}
+
+// 進めている所。last は 1 つ前の番号と長さ << 12 で、文字列の初めでは、数えない番号の 511。
+@derive(Copy)
+priv struct Lane { at: u64, end: u64, k: u64, last: u64 }
+
+const START: u64 = 1 << 12 | 511
+
+@inline(always)
+priv fn Lane.new(ends: [u32], k: u64) -> Lane { Lane { at: if k == 0 { 0 } else { ends[k - 1].to_u64() }, end: ends[k].to_u64(), k, last: START } }
+
+// 1 つの語を数えて進み、長さを返す。文字列の初めと、終わりまで 8 バイトない所では、crate と同じく次のように引く。
+// - 語の場所を、4 バイト目の最下位のビットも混ぜて求める。だから、長い語の半分は見つからない。
+// - 2 バイトの語は、残りがちょうど 2 バイトのときだけ使う。
+@inline(always)
+@overflow(wrap)
+priv fn Lane.step(mut l: Lane, bytes: [u16], shorts: [u16], longs: [Piece], text: [u8], ends: [u32], mut ones: [u16], mut pairs: [u16], mut touched: [u32], mut count: u64) -> u64 {
+    let left = std.num.min(l.end - l.at, 8)
+    let odd = l.last == START || left < 8
+    let word = std.bytes.load_u64_le(text, l.at) & std.u64.MAX >> 64 - 8 * left
+    let p = (word & (if odd { 0x1ff_ffff } else { 0xff_ffff })) * 2971215073
+    let long = longs[(p ^ p >> 15) & 1023]
+    let one = bytes[word & 255].to_u64()
+    let two = shorts[word & 0xffff].to_u64() & (if odd && left != 2 { 0 } else { 0xffff })
+    let code = pick(two != 0, two, one)
+    code = pick((word ^ long.word) << (long.info & 63) | (if left > 2 { 0 } else { 1 }) == 0, long.info >> 16, code)
+    let (row, b) = ((l.last & 511) << 9, word & 255)
+    count_up(mut ones, code & 511)
+    count_up(mut ones, if l.last >> 12 == 1 { 511 } else { b })
+    pair_up(mut pairs, mut touched, mut count, row | code & 511)
+    pair_up(mut pairs, mut touched, mut count, row | (if code >> 12 == 1 { 511 } else { b }))
+    let len = code >> 12
+    l.at += len
+    l.last = code
+    if l.at >= l.end {
+        l.at = l.end
+        l.last = START
+        l.k += 1
+        if l.k < ends.len() { l.end = ends[l.k].to_u64() }
+    }
+    len
+}
+
+// 今の列で圧縮したら何バイト減るかと、touched の数を返す。text は終わりに 8 バイトの余りを持つ。ends は、空でない文字列の終わり。
+// 語を 1 つ引き終えるまで次の位置は分からないので、2 か所を交互に進めて、待つ間を埋める。
+@inline(never)
+priv fn count_pieces(bytes: [u16], shorts: [u16], longs: [Piece], text: [u8], ends: [u32], mut ones: [u16], mut pairs: [u16], mut touched: [u32]) -> (u64, u64)
+    requires bytes.len() == 256 && shorts.len() == 65536 && longs.len() == 1024 && ones.len() == 512 && pairs.len() == 262144 {
+    if ends.len() == 0 { return (0, 0) }
+    let half = 0u64
+    while half + 1 < ends.len() && 2 * ends[half].to_u64() < text.len() { half += 1 }
+    let (a, b) = (Lane.new(ends, 0), Lane.new(ends, half))
+    let (gain, count) = (0u64, 0u64)
+    while a.k < half && b.k < ends.len() {
+        gain += a.step(bytes, shorts, longs, text, ends, mut ones, mut pairs, mut touched, mut count) - 1
+        gain += b.step(bytes, shorts, longs, text, ends, mut ones, mut pairs, mut touched, mut count) - 1
+    }
+    while a.k < half { gain += a.step(bytes, shorts, longs, text, ends, mut ones, mut pairs, mut touched, mut count) - 1 }
+    while b.k < ends.len() { gain += b.step(bytes, shorts, longs, text, ends, mut ones, mut pairs, mut touched, mut count) - 1 }
+    (gain, count)
+}
+
+@derive(Copy)
+priv struct Found { word: u64, info: u64, gain: u64 }
+
+// 同じ語を見つけるための表。中身は found の番号 + 1 で、0 は空き。
+@overflow(wrap)
+priv fn hope(mut found: Vec<Found>, mut seen: [u32], word: u64, info: u64, gain: u64) {
+    let at = (word ^ info) * 0x9e37_79b9_7f4a_7c15 >> 32 & seen.len() - 1
+    while seen[at] != 0 {
+        let k = seen[at].to_u64() - 1
+        if found[k].word == word && found[k].info == info { found[k].gain += gain; return }
+        at = at + 1 & seen.len() - 1
+    }
+    found.push(Found { word, info, gain })
+    seen[at] = found.len().to_u32()
+}
+
+// 数えた結果から、次の列を作る。
+priv fn improve(mut d: Draft, mut c: Counts, least: u64, terminator: u64) {
+    c.ones[terminator] = 65535
+    let (count, stop) = (d.pieces.len(), terminator & 255)
+    let size = 256u64
+    while size < 2 * c.count { size *= 2 }
+    let (found, seen): (Vec<Found>, Vec<u32>) = (Vec.with_capacity(c.count + 512), Vec.filled(size, 0))
+    for k in 0..c.count {
+        let at = c.touched[k].to_u64()
+        let times = c.pairs[at].to_u64()
+        c.pairs[at] = 0
+        let (a, b) = (at >> 9, at & 511)
+        if times < least || a >= count || b >= count { continue }
+        let (p, q) = (d.pieces[a], d.pieces[b])
+        let len = p.len()
+        if p.word & 255 == stop || q.word & 255 == stop || len == 8 { continue }
+        let both = std.num.min(len + q.len(), 8)
+        hope(mut found, mut seen, q.word << 8 * len | p.word, info(NONE, both), times * both)
+    }
+    for a in 0..count {
+        let times = c.ones[a].to_u64()
+        if times == 0 { continue }
+        let p = d.pieces[a]
+        if p.len() == 1 { times *= 8 }
+        if times >= least { found.push(Found { word: p.word, info: p.info, gain: times * p.len() }) }
+    }
+    for x in mut c.ones { x = 0 }
+    d.clear()
+    // 減る量の多いほうから 255 個だけが要るので、多いほうから 300 個ほどずつ並べ替える。
+    let tall: Vec<u32> = Vec.filled(1024, 0)
+    for f in found { tall[std.num.min(f.gain, 1023)] += 1 }
+    let high = 1024u64
+    while d.pieces.len() < 511 {
+        let (low, many) = (high, 0u64)
+        while low > 0 && many < 300 { low -= 1; many += tall[low].to_u64() }
+        if many == 0 { break }
+        let some: Vec<Found> = Vec.with_capacity(many)
+        for f in found { let g = std.num.min(f.gain, 1023); if g >= low && g < high { some.push(f) } }
+        some.sort_by { a, b => b.gain.cmp(a.gain).then(a.word.cmp(b.word)).then(a.info.cmp(b.info)) }
+        for f in some { if d.pieces.len() == 511 { break }; d.add(Piece { word: f.word, info: f.info }) }
+        high = low
+    }
+}
+
+priv fn trained(data: [u8], offsets: [u32]) -> Encoder {
+    let (text, ends) = sample(data, offsets)
+    // いちばん少ないバイトを番兵にする。
+    let often: Vec<u64> = Vec.filled(256, 0)
+    for b in text { often[b.to_u64()] += 1 }
+    let (terminator, fewest) = (256u64, 2 * SAMPLE)
+    for k in 0u64..256 { if often[k] < fewest { fewest = often[k]; terminator = k } }
+    let d = Draft.new()
+    let c = Counts { ones: Vec.filled(512, 0), pairs: Vec.filled(262144, 0), touched: Vec.filled(std.num.min(2 * text.len(), 262144) + 1, 0), count: 0 }
+    c.count = count_bytes(text, ends, mut c.ones[..], mut c.pairs[..], mut c.touched[..])
+    text.push_u64_le(0)
+    improve(mut d, mut c, 0, terminator)
+    let (best, most): (Vec<Piece>, u64) = ([], 0)
+    for least in 1u64..=5 {
+        let (now, count) = count_pieces(d.bytes, d.shorts, d.longs, text, ends, mut c.ones[..], mut c.pairs[..], mut c.touched[..])
+        c.count = count
+        if now >= most { most = now; best = d.pieces[256..].to_vec() }
+        if least < 5 { improve(mut d, mut c, least, terminator) }
+    }
+    finish(best, terminator)
+}
+
+// 番号を、長さが 2、3、…、8、1 の順に付け直す。2 バイトの語は、それで始まる長い語があるものを先にする。
+priv fn finish(pieces: [Piece], terminator: u64) -> Encoder {
+    let next: [u64; 9] = [0; 9]
+    let lens: [u64; 9] = [0; 9]
+    for p in pieces { lens[p.len()] += 1 }
+    for k in 3..9 { next[k] = next[k - 1] + lens[k - 1] }
+    next[1] = next[8] + lens[8]
+    let (suffixes, low) = (0u64, next[3])
+    let (words, sizes): (Vec<u64>, Vec<u8>) = (Vec.filled(256, 0), Vec.filled(256, 0))
+    for p in pieces {
+        let code = next[p.len()]
+        if p.len() != 2 { next[p.len()] += 1 }
+        else if pieces.any({ q => q.len() > 2 && q.word & 0xffff == p.word }) { code = suffixes; suffixes += 1 }
+        else { low -= 1; code = low }
+        words[code] = p.word
+        sizes[code] = p.len().to_u8()
+    }
+    encoder(Decoder { words: move words, lens: move sizes, head: head(pieces.len(), terminator, suffixes, true) })
+}
+
+/// Reads a table that `to_bytes`, `Packed.table` or the crate made, to compress more texts with it.
+/// The table of texts that were kept as they are is a `BadTable` here.
+pub fn Encoder.from_bytes(table: [u8]) -> Encoder fails { Error } {
+    let d = Decoder.from_bytes(table)?
+    if !d.is_on() { fail .BadTable }
+    let terminator = d.head >> 8 & 255
+    for k in 0..d.head & 255 {
+        if d.lens[k] == 1 { continue }
+        for i in 0..d.lens[k].to_u64() { if d.words[k] >> 8 * i & 255 == terminator { fail .BadTable } }
+    }
+    encoder(move d)
+}
+
+priv fn encoder(move d: Decoder) -> Encoder {
+    let (count, suffixes) = (d.head & 255, d.head >> 16 & 255)
+    let bytes: Vec<u16> = Vec.filled(256, 1 << 12 | 511)
+    for k in 0..count { if d.lens[k] == 1 { bytes[d.words[k] & 255] = (1 << 12 | k).to_u16() } }
+    let shorts: Vec<u16> = Vec.with_capacity(65536)
+    for _ in 0u64..256 { shorts.append_copy(bytes) }
+    let longs = no_longs()
+    for k in 0..count {
+        let (word, len) = (d.words[k], d.lens[k].to_u64())
+        if len == 2 {
+            // 同じ語が 2 つあるときは、crate が最後に加えたほうを使う。後半は、番号が小さいほうがあとに加えたもの。
+            let at = word & 0xffff
+            if k < suffixes || shorts[at] >> 12 == 1 { shorts[at] = (2 << 12 | k).to_u16() }
+        } else if len > 2 {
+            let at = slot(word)
+            if longs[at].info == 0 { longs[at] = Piece { word: word & std.u64.MAX >> 64 - 8 * len, info: info(k, len) } }
+        }
+    }
+    Encoder { shorts: move shorts, longs: move longs, terminator: d.head >> 8 & 255, decoder: move d }
+}
+
+/// The table that a `Decoder` needs, in `TABLE_SIZE` bytes.
+pub fn Encoder.to_bytes(e: Encoder) -> Vec<u8> { e.decoder.to_bytes() }
+
+pub fn Encoder.decoder(e: Encoder) -> Decoder { Decoder { words: e.decoder.words.clone(), lens: e.decoder.lens.clone(), head: e.decoder.head } }
+
+/// One text, in at most twice its size.
+pub fn Encoder.encode(e: Encoder, text: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    e.encode_into(text, mut out)
+    out
+}
+
+/// Adds the compressed text to the end of `out`.
+pub fn Encoder.encode_into(e: Encoder, text: [u8], mut out: Vec<u8>) {
+    let to = out.len()
+    out.resize_u8(to + 2 * text.len() + 2, 0)
+    to = packed(e.shorts, e.longs, e.terminator, text, 0, text.len(), mut out, to)
+    out.truncate(to)
+}
+
+// text[at..end] を out の to 番目から書き、次に書く場所を返す。
+priv fn packed(shorts: [u16], longs: [Piece], terminator: u64, text: [u8], from: u64, end: u64, mut out: [u8], start: u64) -> u64 requires shorts.len() == 65536 && longs.len() == 1024 {
+    let (at, to) = (from, start)
+    while at + 8 <= end { at += step(shorts, longs, std.bytes.load_u64_le(text, at), mut out, mut to) }
+    if at < end {
+        let word = terminator << 8 * (end - at)
+        for k in at..end { word |= text[k].to_u64() << 8 * (k - at) }
+        while at < end {
+            let len = step(shorts, longs, word, mut out, mut to)
+            at += len
+            word = if len < 8 { word >> 8 * len } else { 0 }
+        }
+    }
+    to
+}
+
+@inline(always)
+priv fn step(shorts: [u16], longs: [Piece], word: u64, mut out: [u8], mut to: u64) -> u64 {
+    let long = longs[slot(word)]
+    let short = shorts[word & 0xffff].to_u64()
+    let code = pick((word ^ long.word) << (long.info & 63) == 0, long.info >> 16, short)
+    std.bytes.store_u16_le_slice(mut out, to, (code & 255 | (word & 255) << 8).to_u16())
+    to += 1 + (code >> 8 & 1)
+    code >> 12
+}

@@ -130,6 +130,37 @@ fn shape(counts: &[u64]) -> String { counts.iter().fold("10".to_string(), |s, &n
 fn big_tree() -> Input { Input::text(shape(&tree(&mut Dice::new(44), 20_000, 4))) }
 fn louds_trie(ss: &[String]) -> trie_rs::map::Trie<u8, u64> { ss.iter().zip(0..).collect() }
 
+/// 行ごとに分けた文章。
+fn lines(len: usize) -> Input { Input::texts(prose(len).lines().map(String::from).collect()) }
+fn joined(ss: &[String]) -> (Vec<u8>, Vec<i32>) {
+    let mut at = vec![0];
+    at.extend(ss.iter().scan(0, |sum, s| { *sum += s.len() as i32; Some(*sum) }));
+    (ss.concat().into_bytes(), at)
+}
+fn fsst_pack(p: &(Vec<u8>, Vec<i32>)) -> (Vec<u8>, Vec<u8>, Vec<i32>) {
+    let mut table = vec![0; fsst::fsst::FSST_SYMBOL_TABLE_SIZE];
+    let (data, at) = fsst::fsst::compress_into(&mut table, &p.0, &p.1).unwrap();
+    (table, data, at)
+}
+/// よく出る語とでたらめなバイトを混ぜた、32 KB をまたぐ大きさの文字列の並び。
+fn many_texts(dice: &mut Dice, k: usize) -> Input {
+    let letters = [1, 2, 4, 26, 256][dice.below(5)];
+    let low = if letters < 200 { dice.below(256 - letters) } else { 0 };
+    let word = |dice: &mut Dice, most: usize| -> Vec<u8> { (0..1 + dice.below(most)).map(|_| (low + dice.below(letters)) as u8).collect() };
+    let many = [3, 40, 1000][dice.below(3)];
+    let words: Vec<Vec<u8>> = (0..1 + dice.below(many)).map(|_| { let most = 1 + dice.below(12); word(dice, most) }).collect();
+    let (size, long, odd) = (if dice.below(8) == 0 { dice.below(32_768) } else { 32_768 + dice.below(200 * k + 1) }, [2, 9, 40, 400, 60_000][dice.below(5)], dice.below(30));
+    let (mut b, mut xs) = (vec![], vec![0]);
+    while b.len() < size {
+        let end = b.len() + dice.below(long);
+        while b.len() < end { if dice.below(100) < odd { b.push((dice.next() >> 40) as u8) } else { b.extend(&words[dice.below(words.len())]) } }
+        if dice.below(4) != 0 { b.truncate(end) }
+        xs.push(b.len() as u64);
+        while dice.below(9) == 0 { xs.push(b.len() as u64) }
+    }
+    Input { b, xs, n: dice.next() >> 20, ..Input::default() }
+}
+
 macro_rules! fuse {
     ($name:ident, $kind:ty) => {
         fn $name(i: &Input, o: &mut Out) {
@@ -163,6 +194,27 @@ pub fn all() -> Vec<Bench> {
         bench("aho_corasick.chars", "daachorse", "Find 500 words in 100 KB of Japanese", searched_ja(), |i, t, out| {
             let f = CharwiseDoubleArrayAhoCorasickBuilder::new().match_kind(MatchKind::LeftmostLongest).build::<_, _, u32>(&i.ss).unwrap();
             out.num(t.time(&(f, i), |(f, i)| f.leftmost_find_iter(&i.s).fold(0, |sum, m| mix(sum, (m.end() * 8) as u64 ^ m.value() as u64))))
+        }),
+        bench("fsst.compress", "fsst", "Compress 4,000 paths, 74 KB in all", Input::texts(paths()), |i, t, out| {
+            let (table, data, at) = t.time(&joined(&i.ss), fsst_pack);
+            out.bytes(&table); out.bytes(&data); out.nums(at.iter().map(|&x| x as u64))
+        }),
+        bench("fsst.compress_text", "fsst", "Compress 1 MB of English, line by line", lines(1_000_000), |i, t, out| {
+            let (table, data, at) = t.time(&joined(&i.ss), fsst_pack);
+            out.bytes(&table); out.bytes(&data); out.nums(at.iter().map(|&x| x as u64))
+        }),
+        bench("fsst.decompress", "fsst", "Decompress 1 MB of English", lines(1_000_000), |i, t, out| {
+            let (data, at) = t.time(&fsst_pack(&joined(&i.ss)), |(table, data, at)| fsst::fsst::FsstDecompressor::try_new(table).unwrap().decompress_into(data, at).unwrap());
+            out.bytes(&data); out.nums(at.iter().map(|&x| x as u64))
+        }),
+        bench("fsst.get", "fsst", "Read 4,000 compressed paths one by one, in any order", Input { xs: numbers(4000, 4000), ..Input::texts(paths()) }, |i, t, out| {
+            let (table, data, at) = fsst_pack(&joined(&i.ss));
+            let held = (fsst::fsst::FsstDecompressor::try_new(&table).unwrap(), data, at, i.xs.clone());
+            out.num(t.time(&held, |(d, data, at, asked)| asked.iter().fold(0, |sum, &k| {
+                let (from, to) = (at[k as usize], at[k as usize + 1]);
+                let (one, _) = d.decompress_into(&data[from as usize..to as usize], &[0, to - from]).unwrap();
+                mix(mix(sum, one.len() as u64), one[one.len() / 2].into())
+            })))
         }),
         bench("fst.build", "fst", "Build a map of 4,000 paths", Input::texts(sorted(paths())), |i, t, out| {
             out.bytes(t.time(i, |i| fst::Map::from_iter(i.ss.iter().zip(0..)).unwrap()).as_fst().as_bytes())
@@ -345,6 +397,32 @@ pub fn checks() -> Vec<Check> {
                     if tail.is_empty() || hay.is_ascii() { shown!(g.leftmost_find_iter(&hay)) } else { o.text("/") }
                     shown!(f.leftmost_find_iter(&raw));
                 }
+            }
+        }),
+        check("fsst.check", many_texts, |i, o| {
+            let at: Vec<i32> = i.xs.iter().map(|&x| x as i32).collect();
+            let (table, data, at) = fsst_pack(&(i.b.clone(), at));
+            o.bytes(&table); o.bytes(&data); o.nums(at.iter().map(|&x| x as u64));
+            let (data, at) = fsst::fsst::FsstDecompressor::try_new(&table).unwrap().decompress_into(&data, &at).unwrap();
+            o.bytes(&data); o.nums(at.iter().map(|&x| x as u64));
+        }),
+        // 表、圧縮したバイト列、位置のどれかを 1 か所変えて読む。
+        check("fsst.broken", many_texts, |i, o| {
+            let at: Vec<i32> = i.xs.iter().map(|&x| x as i32).collect();
+            let (mut table, mut data, mut at) = fsst_pack(&(i.b.clone(), at));
+            let (n, x) = (i.n as usize >> 12, i.n as u8);
+            let count = table[0] as usize;
+            match i.n >> 8 & 7 {
+                0 => { let k = 8 + n % (9 * count).max(1); table[k] = x }
+                1 => { let k = 8 + 8 * count + n % count.max(1); table[k] = x % 11 }
+                2 => table[0] = x,
+                3 | 4 if !data.is_empty() => { let k = n % data.len(); data[k] = 255 }
+                5 if !data.is_empty() => { let k = n % data.len(); data.truncate(k); *at.last_mut().unwrap() = k as i32 }
+                _ => { let k = n % at.len(); at[k] = at[k] / 256 * 256 + x as i32 }
+            }
+            match fsst::fsst::FsstDecompressor::try_new(&table).and_then(|d| d.decompress_into(&data, &at)) {
+                Ok((data, at)) => { o.bytes(&data); o.nums(at.iter().map(|&x| x as u64)) }
+                Err(_) => o.text("failed"),
             }
         }),
         check("fst.check", keyed, |i, o| {

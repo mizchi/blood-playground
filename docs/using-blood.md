@@ -1,6 +1,6 @@
 # What it is like to use Blood
 
-Notes from writing about 140,000 lines of Blood, first on 0.0.22 and now on 0.0.23, in this repository: a KV store, a rewrite of SQLite, physics engines, a Wasm runtime, and ports of 180 crates and 4 MoonBit libraries. They cover what helped, what got in the way, how to design for the language, and how to make code fast.
+Notes from writing about 140,000 lines of Blood, first on 0.0.22 and now on 0.0.23, in this repository: a KV store, a rewrite of SQLite, physics engines, a Wasm runtime, and ports of 181 crates and 4 MoonBit libraries. They cover what helped, what got in the way, how to design for the language, and how to make code fast.
 
 **In short.** Blood is at its best for libraries and tools that read untrusted bytes, have to be right, and have to be fast. Failures and side effects are part of a function's signature, so crash recovery and parallelism can be tested, not just hoped for. The price is paid at the borders of strings and views, in a few errors that point at the wrong thing, and in features you may expect from Rust that are not there. Good speed is the default. Great speed comes from the same work as in C: laying out data, SIMD, and looking at the machine code.
 
@@ -237,6 +237,8 @@ priv fn fill(mut v: Vec<u64>, n: u64) {
 | A sum for each of several tables | All sums in one `u64`, 10 bits each, when they are known to fit | `bzip2` | 11.0 → 10.0 ms |
 | `for part in s.split(".")` and a check of each character of each part | One pass with a table of the kinds of characters and a bit for each pair that may not stand together. The slow way only decides which error it is | `email` | 547 → 151 µs |
 | Asking for the length of a key once for the hash and again for the comparison | One branch at the start, and the words read there used for both | `interner` | 256 → 196 µs |
+| One pass over the input in which each step has to wait for the one before | Four parts of the input in one loop, a step of each in turn, with no jumps that depend on the data | Compressing 1 MB, `fsst` | 2.3 → 0.8 ms |
+| An inner loop over each of many short texts | One loop over all of them, 8 bytes at a time, and where each text starts is worked out afterwards. How long a text is cannot be predicted | Decompressing 1 MB, `fsst` | 221 → 185 µs |
 | `for n in numbers { w.u16(n) }` into a growing buffer | Four numbers in one `push_u64_le`, as each push checks for room | `borsh` | 29 → 23 µs |
 
 **A closure is only free when it is inlined.** Passed to a generic function that is used in two places of the program, it becomes a call through a pointer: 1.5–2 ns per element, against less than 0.5 ns. The same happens when a closure is called from inside another closure.

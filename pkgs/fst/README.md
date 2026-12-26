@@ -22,11 +22,11 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `build` | Build a map of 4,000 paths | `fst` 0.4.7 | 2.75 |
-| `fuzzy` | Find 5 words within 2 changes among 4,000 paths | `fst` 0.4.7 | 0.77 |
+| `build` | Build a map of 4,000 paths | `fst` 0.4.7 | 2.54 |
+| `fuzzy` | Find 5 words within 2 changes among 4,000 paths | `fst` 0.4.7 | 0.89 |
 | `get` | Look up 4,000 paths | `fst` 0.4.7 | 0.72 |
-| `stream` | Go through a map of 4,000 paths | `fst` 0.4.7 | 1.18 |
-| `union` | Merge three maps of 2,000 paths | `fst` 0.4.7 | 1.27 |
+| `stream` | Go through a map of 4,000 paths | `fst` 0.4.7 | 1.07 |
+| `union` | Merge three maps of 2,000 paths | `fst` 0.4.7 | 1.18 |
 <!-- /speed -->
 
 ## Differences from the crate

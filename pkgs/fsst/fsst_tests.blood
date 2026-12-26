@@ -1,0 +1,135 @@
+namespace fsst
+
+// 語を並べた、よく縮む文章。
+priv fn lines(count: u64) -> Vec<str> {
+    let words: Vec<str> = ["error", "warning", "https://", "example.com/", "index.html", "GET", "status=200", "ユーザー"]
+    let r = std.rand.seeded(7)
+    let out: Vec<str> = []
+    for k in 0..count {
+        let line = ""
+        for _ in 0..r.next() % 9 { line.push(words[r.next() % words.len()]); line.push(" ") }
+        out.push("$line$k")
+    }
+    out
+}
+
+priv fn text(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
+
+test "every text can be read alone" {
+    let texts = lines(3000)
+    let p = fsst.pack(texts)?
+    let size = 0u64
+    for t in texts { size += t.len() }
+    assert size > fsst.LEAST_SIZE && p.data().len() * 3 < size && p.is_on()
+    assert p.len() == 3000 && !p.is_empty()
+    for k in 0..p.len() { assert text(p.get(k)?) == texts[k] }
+    let (data, offsets) = p.decompress()?
+    assert offsets.len() == 3001 && data.len() == size
+    assert text(data[offsets[7].to_u64()..offsets[9].to_u64()]) == "${texts[7]}${texts[8]}"
+}
+
+test "short data is kept as it is" {
+    let texts: Vec<str> = ["a", "", "bcd"]
+    let p = fsst.pack(texts)?
+    assert !p.is_on() && text(p.data()) == "abcd" && p.offsets() == [0, 1, 1, 4]
+    assert text(p.get(2)?) == "bcd" && p.get(1)?.is_empty()
+    let none: Vec<str> = []
+    assert fsst.pack(none)?.is_empty() && fsst.pack(none)?.decompress()?.1.len() == 1
+    assert fsst.compress([], [])?.len() == 0
+    // 位置だけがあってデータの大半を指さなくても、読めるところは変わらない。
+    let long: Vec<u8> = Vec.filled(40000, 'x')
+    let q = fsst.compress(long, [0, 0, 3])?
+    assert q.get(0)?.is_empty() && text(q.get(1)?) == "xxx"
+}
+
+test "a table can be stored and used for other texts" {
+    let texts = lines(300)
+    let (data, offsets): (Vec<u8>, Vec<u32>) = ([], [0])
+    for t in texts { data.push_bytes(t); offsets.push(data.len().to_u32()) }
+    let e = fsst.Encoder.train(data, offsets)?
+    let table = e.to_bytes()
+    assert table.len() == fsst.TABLE_SIZE
+    let (again, d) = (fsst.Encoder.from_bytes(table)?, fsst.Decoder.from_bytes(table)?)
+    assert again.to_bytes() == table && d.to_bytes() == table
+    // 学んだ文、知らない文、番兵を含む文、すべてのバイト。
+    let every: Vec<u8> = [k.to_u8() for k in 0u64..256]
+    let more: Vec<Vec<u8>> = [data.clone(), [], std.bytes.of_str("warning: 日本語"), [0], [0, 0, 0], move every]
+    for t in more {
+        for from in 0..std.num.min(t.len(), 20) + 1 {
+            let code = e.encode(t[from..])
+            assert code == again.encode(t[from..]) && code.len() <= 2 * (t.len() - from)
+            assert d.decode(code)? == t[from..].to_vec()
+        }
+    }
+    let out = std.bytes.of_str(">")
+    e.encode_into("error ", mut out)
+    let back = std.bytes.of_str("<")
+    d.decode_into(out[1..], mut back)?
+    assert text(back) == "<error "
+    assert e.encode("https://example.com/").len() < 6
+    assert e.decoder().decode(e.encode("GET"))?.len() == 3
+}
+
+test "many texts at once give the same as one by one" {
+    let texts = lines(300)
+    let (data, offsets): (Vec<u8>, Vec<u32>) = ([], [0])
+    for t in texts { data.push_bytes(t); offsets.push(data.len().to_u32()) }
+    let e = fsst.Encoder.train(data, offsets)?
+    let d = e.decoder()
+    // 表にないバイトを混ぜ、2 バイトの番号が、まとめて開く区切りのどこにも来るようにする。
+    let r = std.rand.seeded(3)
+    for rare in [1000u64, 9, 1] {
+        for x in mut data { if r.next() % rare == 0 { x = (r.next() & 255).to_u8() } }
+        for longest in [3u64, 40, 9000] {
+            let at: Vec<u32> = [(r.next() % 20).to_u32()]
+            while true {
+                let next = at[at.len() - 1].to_u64() + r.next() % longest
+                if next > data.len() { break }
+                at.push(next.to_u32())
+            }
+            let (code, starts) = e.encode_all(data, at)?
+            assert starts.len() == at.len() && starts[0] == 0
+            for k in 1..at.len() {
+                assert code[starts[k - 1].to_u64()..starts[k].to_u64()].to_vec() == e.encode(data[at[k - 1].to_u64()..at[k].to_u64()])
+            }
+            let (back, ends) = d.decode_all(code, starts)?
+            assert back == data[at[0].to_u64()..at[at.len() - 1].to_u64()].to_vec()
+            assert ends == [x - at[0] for x in at]
+            // 初めの文字列をとばしても読める。
+            let half = at.len() / 2
+            assert d.decode_all(code, starts[half..])?.0 == data[at[half].to_u64()..at[at.len() - 1].to_u64()].to_vec()
+        }
+    }
+    assert e.encode_all(data, [])?.1.is_empty() && d.decode_all(data, [])?.1.is_empty()
+    assert e.encode_all(data, [5, 5])?.1 == [0, 0] && (try e.encode_all(data, [5, 4])) is .Err(.BadOffsets)
+    // 255 とその次のバイトの間では分けられない。
+    assert d.decode_all([255, 65, 255, 66], [0, 2, 4])?.0 == std.bytes.of_str("AB")
+    assert (try d.decode_all([255, 65, 255, 66], [0, 1, 4])) is .Err(.CutShort)
+    assert (try d.decode_all([255, 65, 255, 66], [0, 2, 3])) is .Err(.CutShort)
+}
+
+test "broken input fails" {
+    let p = fsst.pack(lines(3000))?
+    let (table, data, offsets) = (p.table(), p.data().to_vec(), p.offsets().to_vec())
+    assert (try fsst.Decoder.from_bytes(table[1..])) is .Err(.BadTable)
+    let other = table.clone()
+    other[7] = 'G'
+    assert (try fsst.Decoder.from_bytes(other)) is .Err(.BadTable)
+    other = table.clone()
+    other[8 + 8 * table[0].to_u64()] = 9
+    assert (try fsst.Encoder.from_bytes(other)) is .Err(.BadTable)
+    // 番兵を含む語は、圧縮に使う表では許さない。読むだけならよい。
+    other = table.clone()
+    other[9] = table[1]
+    assert (try fsst.Encoder.from_bytes(other)) is .Err(.BadTable) && (try fsst.Decoder.from_bytes(other)) is .Ok(_)
+    // そのまま保存したときの表では、何も圧縮できない。
+    assert (try fsst.Encoder.from_bytes(fsst.pack(["a"])?.table())) is .Err(.BadTable)
+    let far = offsets.clone()
+    far[far.len() - 1] += 1
+    assert (try fsst.Packed.from_parts(table, data.clone(), move far)) is .Err(.BadOffsets)
+    assert (try fsst.compress("abc", [0, 2, 1])) is .Err(.BadOffsets)
+    let cut = data.clone()
+    cut[cut.len() - 1] = fsst.ESCAPE
+    let q = fsst.Packed.from_parts(table, move cut, offsets.clone())?
+    assert (try q.decompress()) is .Err(.CutShort) && (try q.get(2999)) is .Err(.CutShort) && q.get(0)? == p.get(0)?
+}
