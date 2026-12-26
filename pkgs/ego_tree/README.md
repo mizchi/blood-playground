@@ -26,8 +26,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
 | `build` | Append 5,000 nodes to parents all over the tree | `ego-tree` 0.11.1 | 0.78 |
-| `move` | Move 5,000 nodes under the root | `ego-tree` 0.11.1 | 0.95 |
-| `walk` | Visit 5,000 nodes in order | `ego-tree` 0.11.1 | 1.09 |
+| `move` | Move 5,000 nodes under the root | `ego-tree` 0.11.1 | 0.93 |
+| `walk` | Visit 5,000 nodes in order | `ego-tree` 0.11.1 | 0.85 |
 <!-- /speed -->
 
 ## Differences from the crate

@@ -24,10 +24,10 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `build` | Build a finder for 4,000 paths | `daachorse` 5.1.0 | 1.15 |
-| `chars` | Find 500 words in 100 KB of Japanese | `daachorse` 5.1.0 | 0.91 |
-| `find` | Find 500 words in 100 KB of English | `daachorse` 5.1.0 | 0.88 |
-| `rare` | Find 20 rare words in 100 KB of English | `daachorse` 5.1.0 | 1.27 |
+| `build` | Build a finder for 4,000 paths | `daachorse` 5.1.0 | 1.20 |
+| `chars` | Find 500 words in 100 KB of Japanese | `daachorse` 5.1.0 | 0.87 |
+| `find` | Find 500 words in 100 KB of English | `daachorse` 5.1.0 | 0.89 |
+| `rare` | Find 20 rare words in 100 KB of English | `daachorse` 5.1.0 | 1.29 |
 <!-- /speed -->
 
 ## Differences from the crate

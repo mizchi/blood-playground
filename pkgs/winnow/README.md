@@ -27,7 +27,7 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `sum` | Evaluate 16 KiB of nested sums | `winnow` 1.0.5 | 0.99 |
+| `sum` | Evaluate 16 KiB of nested sums | `winnow` 1.0.5 | 1.04 |
 <!-- /speed -->
 
 ## Differences from the crates

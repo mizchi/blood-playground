@@ -28,6 +28,8 @@ found // => ["3 letters: 1", "11 letters: 4"]
 
 Values can be changed with `edit`. The keys stay as they are.
 
+If all you need is the value of a key, or the keys at the start of a text, [`double_array`](../double_array) is several times faster.
+
 ## Labels of any type
 
 A key is a run of labels. For texts these are the bytes. With a `Builder` they can be anything with an order:
@@ -72,6 +74,20 @@ t.to_text() // => "10_110_1110_0_0_0_0"
 ```
 
 <!-- speed -->
+## Speed
+
+How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. Both got the same input and gave the same output. [How it was measured](../../bench/CRATES.md).
+
+| | What is measured | Crate | Speed |
+| --- | --- | --- | ---: |
+| `build` | Build a trie of 4,000 paths | `trie-rs` 0.4.2 | 3.78 |
+| `children` | Visit the children of 20,000 nodes | `louds-rs` 0.7.0 | 36.62 |
+| `get` | Look up 4,000 paths | `trie-rs` 0.4.2 | 33.59 |
+| `parents` | Go up to the root from 2,000 nodes of 20,000 | `louds-rs` 0.7.0 | 21.01 |
+| `parse` | Read the shape of a tree of 20,000 nodes | `louds-rs` 0.7.0 | 4.80 |
+| `prefixes` | Find the words at every place of 10 kB of text | `trie-rs` 0.4.2 | 34.59 |
+| `starts` | Find the paths that start with each of 43 words, 4,000 in all | `trie-rs` 0.4.2 | 63.61 |
+| `type` | Type 500 paths, and ask after each letter what it is | `trie-rs` 0.4.2 | 48.90 |
 <!-- /speed -->
 
 ## Differences from the crates
@@ -85,6 +101,7 @@ t.to_text() // => "10_110_1110_0_0_0_0"
 | `child`, `walk`, `find`, `next_stop`, `is_end`, `value`, `key` | `IncSearch` |
 | `Tree` | `Louds` |
 
+- To find a place among the bits, the crate does a binary search over all of them, and it makes a list of the children at every step. The port looks at the 64 bits after the nearest place it has noted down. To visit keys in order it needs even less, because the nodes of one level follow each other.
 - Nodes are counted from 0. `LoudsNodeNum(1)` of the crate is node 0.
 - `Tree` works with the numbers of nodes only. `place` and `node_at` turn them into places among the bits, `LoudsIndex` in the crate, and back.
 - An empty key can be stored. In 0.4.2 it panics.

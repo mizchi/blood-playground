@@ -22,8 +22,8 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `parse` | 600 rules, 100 KiB | `cssparser` 0.37.0 | 0.94 |
-| `tokenize` | 600 rules, 100 KiB | `cssparser` 0.37.0 | 1.13 |
+| `parse` | 600 rules, 100 KiB | `cssparser` 0.37.0 | 0.95 |
+| `tokenize` | 600 rules, 100 KiB | `cssparser` 0.37.0 | 1.19 |
 <!-- /speed -->
 
 ## Differences from the crate
