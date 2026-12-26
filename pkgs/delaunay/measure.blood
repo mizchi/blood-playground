@@ -1,0 +1,84 @@
+namespace delaunay
+
+/// The square of the length of an edge.
+@inline(always)
+pub fn Triangulation.length2(t: Triangulation, edge: u64) -> f64 { distance2(t.spots[t.from(edge)], t.spots[t.to(edge)]) }
+/// The point of an edge that is nearest to `p`.
+pub fn Triangulation.nearest_on(t: Triangulation, edge: u64, p: [f64; 2]) -> [f64; 2] { on_segment(t.spots[t.from(edge)], t.spots[t.to(edge)], p) }
+/// The area of a triangle.
+pub fn Triangulation.area(t: Triangulation, triangle: u64) -> f64 requires triangle != 0 { t.shape_of(triangle).area() }
+/// The square of the distance from `p` to a triangle: 0 when it is inside.
+pub fn Triangulation.distance2(t: Triangulation, triangle: u64, p: [f64; 2]) -> f64 requires triangle != 0 {
+    let c = t.shape_of(triangle).at
+    for k in 0..3 {
+        let (a, b) = (c[k], c[(k + 1) % 3])
+        if (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) < 0.0 { return to_segment(a, b, p) }
+    }
+    0.0
+}
+
+/// The circle through the three vertices of a triangle.
+@derive(Copy)
+pub struct Circle { center: [f64; 2], radius2: f64 }
+/// Its centre is a vertex of the Voronoi diagram.
+pub fn Triangulation.circle(t: Triangulation, triangle: u64) -> Circle requires triangle != 0 { t.shape_of(triangle).circle() }
+
+/// The part of the Voronoi diagram between the two ends of an edge. Seen along the edge it goes from left to right.
+@derive(Copy)
+pub struct Border {
+    /// Where it starts, or `None` when it has no start.
+    from: Option<[f64; 2]>,
+    /// Where it ends, or `None` when it has no end.
+    to: Option<[f64; 2]>,
+    /// Its direction, for a side without an end.
+    along: [f64; 2],
+}
+pub fn Triangulation.border(t: Triangulation, edge: u64) -> Border {
+    let (left, right) = (t.face(edge), t.face(edge ^ 1))
+    let (a, b) = (t.spots[t.from(edge)], t.spots[t.to(edge)])
+    Border {
+        from: if left == OUTER { .None } else { .Some(t.circle(left).center) },
+        to: if right == OUTER { .None } else { .Some(t.circle(right).center) },
+        along: [b[1] - a[1], a[0] - b[0]],
+    }
+}
+/// The corners of the Voronoi cell of a vertex, counterclockwise: every point in it is nearer to this vertex than to any other. `None` for a vertex on the hull, whose cell has no end.
+pub fn Triangulation.cell(t: Triangulation, vertex: u64) -> Option<Vec<[f64; 2]>> {
+    let out: Vec<[f64; 2]> = []
+    for e in t.around(vertex) {
+        if t.face(e) == OUTER { return .None }
+        out.push(t.circle(t.face(e)).center)
+    }
+    if out.is_empty() { .None } else { .Some(move out) }
+}
+
+@derive(Copy)
+priv struct Corners { at: [[f64; 2]; 3] }
+@inline(always)
+priv fn Triangulation.shape_of(t: Triangulation, triangle: u64) -> Corners {
+    let v = t.corners(triangle)
+    Corners { at: [t.spots[v[0]], t.spots[v[1]], t.spots[v[2]]] }
+}
+@inline(always)
+priv fn Corners.area(c: Corners) -> f64 {
+    let (a, b, c) = (c.at[0], c.at[1], c.at[2])
+    ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])).abs() * 0.5
+}
+@inline(always)
+priv fn Corners.circle(c: Corners) -> Circle { circle_of(c.at[0], c.at[1], c.at[2]) }
+@inline(always)
+priv fn circle_of(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> Circle {
+    let (bx, by, cx, cy) = (b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1])
+    let turn = 1.0 / (2.0 * (bx * cy - cx * by))
+    let (bb, cc) = (bx * bx + by * by, cx * cx + cy * cy)
+    let (x, y) = ((bb * cy - cc * by) * turn, (cc * bx - bb * cx) * turn)
+    Circle { center: [x + a[0], y + a[1]], radius2: x * x + y * y }
+}
+priv fn on_segment(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> [f64; 2] {
+    let s = shadow(a, b, p)
+    if s.at < 0.0 { return a }
+    if s.at > s.length2 { return b }
+    let share = share(s)
+    [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share]
+}
+priv fn to_segment(a: [f64; 2], b: [f64; 2], p: [f64; 2]) -> f64 { distance2(p, on_segment(a, b, p)) }

@@ -36,6 +36,7 @@ Package {
         Dep { name: "cvss" }
         Dep { name: "data_url" }
         Dep { name: "ddsketch" }
+        Dep { name: "delaunay" }
         Dep { name: "demangle" }
         Dep { name: "des" }
         Dep { name: "deunicode" }

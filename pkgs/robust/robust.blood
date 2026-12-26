@@ -26,6 +26,7 @@ impl Number for Rough {
 priv struct Exact { parts: Vec<f64> }
 
 // 丸めた和と、丸めで失われた分。
+@inline(always)
 priv fn two_sum(a: f64, b: f64) -> (f64, f64) {
     let sum = a + b
     let other = sum - a
@@ -121,9 +122,14 @@ priv const HALF: f64 = std.f64.EPSILON / 2.0
 priv fn Rough.settled(r: Rough, factor: f64) -> bool { r.value.abs() > factor * HALF * r.size }
 
 /// Positive when a, b, c turn left (counterclockwise with y pointing up), negative when they turn right, zero when they lie on one line.
+@inline(always)
 pub fn orient2d(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
-    let r: Rough = area(a, b, c)
-    if r.settled(3.0 + 16.0 * HALF) { return r.value }
+    let (left, right) = ((a[0] - c[0]) * (b[1] - c[1]), (b[0] - c[0]) * (a[1] - c[1]))
+    let size = left.abs() + right.abs()
+    if (left - right).abs() > (3.0 + 16.0 * HALF) * HALF * size { left - right } else { near_line(a, b, c, size) }
+}
+// 速い計算では決まらなかったとき。
+priv fn near_line(a: [f64; 2], b: [f64; 2], c: [f64; 2], size: f64) -> f64 {
     // ほとんどの場合は、引き算で失われた分を外に置いた、4 つの数の和で決まる。
     let (ax, ax_lost) = two_sum(a[0], -c[0])
     let (ay, ay_lost) = two_sum(a[1], -c[1])
@@ -136,9 +142,9 @@ pub fn orient2d(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
     let (most, more) = two_sum(high, rest)
     let sum = most + more + less + least
     if ax_lost == 0.0 && ay_lost == 0.0 && bx_lost == 0.0 && by_lost == 0.0 { return sum }
-    if sum.abs() >= (2.0 + 12.0 * HALF) * HALF * r.size { return sum }
+    if sum.abs() >= (2.0 + 12.0 * HALF) * HALF * size { return sum }
     let near = sum + (ax * by_lost + by * ax_lost - (ay * bx_lost + bx * ay_lost))
-    if near.abs() >= (9.0 + 64.0 * HALF) * HALF * HALF * r.size + (3.0 + 8.0 * HALF) * HALF * near.abs() { return near }
+    if near.abs() >= (9.0 + 64.0 * HALF) * HALF * HALF * size + (3.0 + 8.0 * HALF) * HALF * near.abs() { return near }
     area<Exact>(a, b, c).rounded()
 }
 
@@ -149,9 +155,52 @@ pub fn orient3d(a: [f64; 3], b: [f64; 3], c: [f64; 3], d: [f64; 3]) -> f64 {
 }
 
 /// Positive when d lies inside the circle through a, b, c, zero when on it. The three must be counterclockwise; otherwise the sign flips.
+@inline(always)
 pub fn in_circle(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> f64 {
-    let r: Rough = circle(a, b, c, d)
-    if r.settled(10.0 + 96.0 * HALF) { r.value } else { circle<Exact>(a, b, c, d).rounded() }
+    let (ax, ay, bx, by, cx, cy) = (a[0] - d[0], a[1] - d[1], b[0] - d[0], b[1] - d[1], c[0] - d[0], c[1] - d[1])
+    let (bc, cb, ca, ac, ab, ba) = (bx * cy, cx * by, cx * ay, ax * cy, ax * by, bx * ay)
+    let (at_a, at_b, at_c) = (ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy)
+    let value = at_a * (bc - cb) + at_b * (ca - ac) + at_c * (ab - ba)
+    let size = at_a * (bc.abs() + cb.abs()) + at_b * (ca.abs() + ac.abs()) + at_c * (ab.abs() + ba.abs())
+    if value.abs() > (10.0 + 96.0 * HALF) * HALF * size { value } else { near_circle(a, b, c, d, value, size) }
+}
+// 速い計算では決まらなかったとき。
+priv fn near_circle(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2], value: f64, size: f64) -> f64 {
+    // 軸に沿った長方形の角は、いつも同じ円に乗る。格子に並ぶ点では、ほとんどがこれに当たる。
+    if a[0] == d[0] && b[0] == c[0] && c[1] == d[1] && a[1] == b[1] || a[1] == d[1] && b[1] == c[1] && c[0] == d[0] && a[0] == b[0] { return 0.0 }
+    // 途中の数がすべて 2^53 より小さい整数なら、丸めは起きていない。
+    if size < 9007199254740992.0 && is_whole(a) && is_whole(b) && is_whole(c) && is_whole(d) { return value }
+    let (a, b, c) = (Raised.of(a, d), Raised.of(b, d), Raised.of(c, d))
+    let sum = a.weight.times(cross(b, c)).plus(b.weight.times(cross(c, a))).plus(c.weight.times(cross(a, b)))
+    // 誤差は size の 40 * HALF^2 倍に届かない。
+    if sum.high.abs() > 64.0 * HALF * HALF * size { return sum.high }
+    circle<Exact>(a.at, b.at, c.at, d).rounded()
+}
+priv fn is_whole(p: [f64; 2]) -> bool { p[0] == p[0].floor() && p[1] == p[1].floor() && p[0].abs() < 9007199254740992.0 && p[1].abs() < 9007199254740992.0 }
+
+// 2 つの f64 の和で表した、約 106 ビットの数。
+@derive(Copy)
+priv struct Double { high: f64, low: f64 }
+@inline(always)
+priv fn Double.apart(a: f64, b: f64) -> Double { let (high, low) = two_sum(a, -b); Double { high, low } }
+@inline(always)
+priv fn Double.settle(high: f64, low: f64) -> Double { let sum = high + low; Double { high: sum, low: low - (sum - high) } }
+@inline(always)
+priv fn Double.plus(a: Double, b: Double) -> Double { let (high, low) = two_sum(a.high, b.high); Double.settle(high, low + (a.low + b.low)) }
+@inline(always)
+priv fn Double.times(a: Double, b: Double) -> Double {
+    let high = a.high * b.high
+    Double.settle(high, a.high.fma(b.high, -high) + (a.high * b.low + a.low * b.high))
+}
+@derive(Copy)
+priv struct Raised { at: [f64; 2], x: Double, y: Double, weight: Double }
+priv fn Raised.of(p: [f64; 2], from: [f64; 2]) -> Raised {
+    let (x, y) = (Double.apart(p[0], from[0]), Double.apart(p[1], from[1]))
+    Raised { at: p, x, y, weight: x.times(x).plus(y.times(y)) }
+}
+priv fn cross(a: Raised, b: Raised) -> Double {
+    let right = b.x.times(a.y)
+    a.x.times(b.y).plus(Double { high: -right.high, low: -right.low })
 }
 
 /// Positive when e lies inside the sphere through a, b, c, d, zero when on it. `orient3d(a, b, c, d)` must be positive; otherwise the sign flips.

@@ -5,7 +5,7 @@ Decides the orientation of points, and whether a point is inside a circle or sph
 A port of the Rust crate [`robust`](https://crates.io/crates/robust) 1.2.0. Written for [Blood](https://blood-lang.org/) 0.0.23.
 
 ```sh
-blood pkg add github:mizchi/blood_libs@robust-v0.1.1 --path pkgs/robust
+blood pkg add github:mizchi/blood_libs@robust-v0.1.2 --path pkgs/robust
 ```
 
 ```blood
@@ -20,12 +20,12 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `orient2d` | 10,000 triangles, half of them almost flat | `robust` 1.2.0 | 1.82 |
+| `orient2d` | 10,000 triangles, half of them almost flat | `robust` 1.2.0 | 1.97 |
 <!-- /speed -->
 
 ## Differences from the crate
 
-There are only two stages, a fast estimate and an exact computation. The signs are the same. The magnitude is approximate on both sides and may not agree.
+The steps between the fast estimate and the exact computation are not the same as in the crate. The signs are. The magnitude is approximate on both sides and may not agree.
 
 ## Licence
 

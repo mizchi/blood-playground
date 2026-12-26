@@ -4,6 +4,7 @@ mod basic;
 mod crypto;
 mod data;
 mod formats;
+mod geometry;
 mod indexes;
 mod input;
 mod media;
@@ -190,6 +191,15 @@ fn smaller(i: &Input) -> Vec<Input> {
     xs.chain(ss).chain(b).chain(fs).collect()
 }
 
+/// crate がこの入力で panic しないかどうか。
+pub fn survives(run: fn(&Input, &mut Out), i: &Input) -> bool {
+    let shown = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let ok = std::panic::catch_unwind(|| run(i, &mut Out::default())).is_ok();
+    std::panic::set_hook(shown);
+    ok
+}
+
 fn compared(check: &Check, inputs: Vec<Input>) -> roracle::CheckReport<Input, Rc<Vec<u8>>> {
     let mut group = OracleGroup::new(check.name);
     inputs.into_iter().enumerate().for_each(|(k, input)| { group.case(k.to_string(), input); });
@@ -224,7 +234,7 @@ fn verify(check: &Check, count: usize) -> serde_json::Value {
     while let Some(at) = report.cases.iter().position(|c| c.comparisons[0].status != Status::Matched) {
         let found = report.cases.swap_remove(at);
         // 小さい順に並んでいないので、いちばん多く抜いたものから 1 つだけ採り、また縮める。
-        let next = smaller(&found.case.input).into_iter().find_map(|i| {
+        let next = smaller(&found.case.input).into_iter().filter(|i| survives(check.run, i)).find_map(|i| {
             let one = compared(check, vec![i]);
             (one.status != Status::Matched).then_some(one)
         });
@@ -268,7 +278,7 @@ fn main() {
     let samples = args.next().and_then(|n| n.parse().ok()).expect("samples");
     let only: Vec<String> = args.collect();
     if checking {
-        for one in structs::checks().into_iter().chain(indexes::checks()).chain(persistent::checks()) {
+        for one in structs::checks().into_iter().chain(indexes::checks()).chain(persistent::checks()).chain(geometry::checks()) {
             let package = one.name.split('.').next().unwrap();
             if only.is_empty() || only.iter().any(|o| o == package || o == one.name) {
                 println!("{}", verify(&one, samples as usize));
@@ -276,7 +286,7 @@ fn main() {
         }
         return;
     }
-    for bench in [basic::all(), crypto::all(), data::all(), formats::all(), strings::all(), structs::all(), indexes::all(), structures::all(), persistent::all(), media::all(), web::all()].into_iter().flatten() {
+    for bench in [basic::all(), crypto::all(), data::all(), formats::all(), strings::all(), structs::all(), indexes::all(), geometry::all(), structures::all(), persistent::all(), media::all(), web::all()].into_iter().flatten() {
         let package = bench.name.split('.').next().unwrap();
         if only.is_empty() || only.iter().any(|o| o == package || o == bench.name) {
             println!("{}", measure(&bench, samples));

@@ -50,10 +50,10 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `compress` | Compress 4,000 paths, 74 KB in all | `fsst` 15.0.0 | 1.50 |
-| `compress_text` | Compress 1 MB of English, line by line | `fsst` 15.0.0 | 2.21 |
-| `decompress` | Decompress 1 MB of English | `fsst` 15.0.0 | 0.82 |
-| `get` | Read 4,000 compressed paths one by one, in any order | `fsst` 15.0.0 | 1.37 |
+| `compress` | Compress 4,000 paths, 74 KB in all | `fsst` 15.0.0 | 1.42 |
+| `compress_text` | Compress 1 MB of English, line by line | `fsst` 15.0.0 | 2.24 |
+| `decompress` | Decompress 1 MB of English | `fsst` 15.0.0 | 0.79 |
+| `get` | Read 4,000 compressed paths one by one, in any order | `fsst` 15.0.0 | 1.30 |
 <!-- /speed -->
 
 ## Differences from the crate

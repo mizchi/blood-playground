@@ -80,14 +80,14 @@ How fast the port is when the crate is 1: above 1 it is faster, below 1 slower. 
 
 | | What is measured | Crate | Speed |
 | --- | --- | --- | ---: |
-| `build` | Build a trie of 4,000 paths | `trie-rs` 0.4.2 | 3.75 |
-| `children` | Visit the children of 20,000 nodes | `louds-rs` 0.7.0 | 36.21 |
-| `get` | Look up 4,000 paths | `trie-rs` 0.4.2 | 33.34 |
-| `parents` | Go up to the root from 2,000 nodes of 20,000 | `louds-rs` 0.7.0 | 20.88 |
-| `parse` | Read the shape of a tree of 20,000 nodes | `louds-rs` 0.7.0 | 4.46 |
-| `prefixes` | Find the words at every place of 10 kB of text | `trie-rs` 0.4.2 | 34.38 |
-| `starts` | Find the paths that start with each of 43 words, 4,000 in all | `trie-rs` 0.4.2 | 62.86 |
-| `type` | Type 500 paths, and ask after each letter what it is | `trie-rs` 0.4.2 | 48.35 |
+| `build` | Build a trie of 4,000 paths | `trie-rs` 0.4.2 | 4.50 |
+| `children` | Visit the children of 20,000 nodes | `louds-rs` 0.7.0 | 37.07 |
+| `get` | Look up 4,000 paths | `trie-rs` 0.4.2 | 33.04 |
+| `parents` | Go up to the root from 2,000 nodes of 20,000 | `louds-rs` 0.7.0 | 20.95 |
+| `parse` | Read the shape of a tree of 20,000 nodes | `louds-rs` 0.7.0 | 4.78 |
+| `prefixes` | Find the words at every place of 10 kB of text | `trie-rs` 0.4.2 | 34.99 |
+| `starts` | Find the paths that start with each of 43 words, 4,000 in all | `trie-rs` 0.4.2 | 63.54 |
+| `type` | Type 500 paths, and ask after each letter what it is | `trie-rs` 0.4.2 | 49.05 |
 <!-- /speed -->
 
 ## Differences from the crates

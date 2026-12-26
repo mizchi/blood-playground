@@ -1,6 +1,6 @@
 # What it is like to use Blood
 
-Notes from writing about 140,000 lines of Blood, first on 0.0.22 and now on 0.0.23, in this repository: a KV store, a rewrite of SQLite, physics engines, a Wasm runtime, and ports of 181 crates and 4 MoonBit libraries. They cover what helped, what got in the way, how to design for the language, and how to make code fast.
+Notes from writing about 140,000 lines of Blood, first on 0.0.22 and now on 0.0.23, in this repository: a KV store, a rewrite of SQLite, physics engines, a Wasm runtime, and ports of 182 crates and 4 MoonBit libraries. They cover what helped, what got in the way, how to design for the language, and how to make code fast.
 
 **In short.** Blood is at its best for libraries and tools that read untrusted bytes, have to be right, and have to be fast. Failures and side effects are part of a function's signature, so crash recovery and parallelism can be tested, not just hoped for. The price is paid at the borders of strings and views, in a few errors that point at the wrong thing, and in features you may expect from Rust that are not there. Good speed is the default. Great speed comes from the same work as in C: laying out data, SIMD, and looking at the machine code.
 
@@ -208,6 +208,7 @@ priv fn fill(mut v: Vec<u64>, n: u64) {
 | `x.min(y)` and `x.max(y)` on `f64` | `if y < x { y } else { x }`, which is one instruction. The methods call `is_nan` | `rtree` | A third of the time |
 | `let node = nodes[n]` on a large struct of plain values | Pass `nodes[n]` as a parameter. The `let` copies all of it, 712 bytes here | `rtree` | Part of 0.08 → over 2 times the speed of the crate |
 | An exact `ln` for each value | A short series, and the exact one only near an edge | `ddsketch` | 0.5 → 1.1 times the speed of the crate |
+| Numbers of any length as soon as a rounded result is too close to zero | First the cases in which nothing is rounded, then pairs of two `f64`, and only then the exact way. The corners of a rectangle always lie on one circle, so points on a grid ask this all the time | Joining 4,900 points on a grid, `delaunay` | 4.0 → 1.2 ms |
 | A heap to merge sorted lists | A tournament, with one comparison a level | `itertools` | 0.4 → 0.9 times the speed of the crate |
 | Going through text one character at a time to count | `std.simd` masks, 32 bytes at a time | `rope` | 0.07 → 2 times the speed of the crate |
 | A new `Vec` for each part, then appended | Write into the output, and fill in the length afterwards | `rlp` | 0.8 → 2.5 times the speed of the crate |
