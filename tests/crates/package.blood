@@ -83,6 +83,7 @@ Package {
         Dep { name: "linked_list" }
         Dep { name: "linkify" }
         Dep { name: "litemap" }
+        Dep { name: "louds" }
         Dep { name: "lzw" }
         Dep { name: "mail" }
         Dep { name: "mail_word" }

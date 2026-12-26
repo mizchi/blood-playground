@@ -106,25 +106,52 @@ priv fn place_of(b: RankBits, k: u64, one: bool) -> u64 {
     64 * at + nth(if one { b.words[at] } else { ~b.words[at] }, left - before)
 }
 
-// 1 が k 個より多くある語の、k 番目の 1 の位置。
+/// The place of the one in a word that has `k` ones before it. There must be more than `k`.
 @inline(always) @overflow(wrap)
-priv fn nth(x: u64, k: u64) -> u64 {
+pub fn nth(x: u64, k: u64) -> u64 {
     // バイトごとの 1 の数を、下から足し上げたもの。
     let s = x - (x >> 1 & 0x5555_5555_5555_5555)
     s = (s & 0x3333_3333_3333_3333) + (s >> 2 & 0x3333_3333_3333_3333)
     s = (s + (s >> 4) & 0x0f0f_0f0f_0f0f_0f0f) * 0x0101_0101_0101_0101
     // 足し上げた数が k 以下のバイトの数が、答えのあるバイトの番号になる。
     let at = ((k * 0x0101_0101_0101_0101 | 0x8080_8080_8080_8080) - s & 0x8080_8080_8080_8080).popcount() * 8
-    let (left, byte) = (k - (s << 8 >> at & 255), x >> at & 255)
-    // バイトの中の 1 ビットずつを 8 つのバイトに広げ、同じように足し上げて数える。
-    let bits = ((byte * 0x0101_0101_0101_0101 & 0x8040_2010_0804_0201) + 0x7f7f_7f7f_7f7f_7f7f >> 7 & 0x0101_0101_0101_0101) * 0x0101_0101_0101_0101
-    at + ((left * 0x0101_0101_0101_0101 | 0x8080_8080_8080_8080) - bits & 0x8080_8080_8080_8080).popcount()
+    at + IN_BYTE[((k - (s << 8 >> at & 255)) << 8 | x >> at & 255) & 2047].to_u64()
+}
+
+// 256 * k + x 番目に、バイト x の k 番目の 1 の位置。
+const IN_BYTE: [u8; 2048] = in_byte()
+priv fn in_byte() -> [u8; 2048] {
+    let out = [0u8; 2048]
+    for x in 0u64..256 {
+        let k = 0u64
+        for i in 0u64..8 { if x >> i & 1 == 1 { out[256 * k + x] = i.to_u8(); k += 1 } }
+    }
+    out
+}
+
+/// The 64 bits from place `i` on, with the first as the lowest. Past the end they are zero.
+@inline(always)
+pub fn RankBits.window(b: RankBits, i: u64) -> u64 {
+    let (word, shift) = (i / 64, i % 64)
+    if word + 1 < b.words.len() { return b.words[word] >> shift | b.words[word + 1] << 1 << 63 - shift }
+    if word < b.words.len() { b.words[word] >> shift } else { 0 }
 }
 
 /// The first one at or after place `i`.
-pub fn RankBits.next1(b: RankBits, i: u64) -> Option<u64> { if i >= b.len { .None } else { b.select1(b.rank1(i)) } }
+@inline
+pub fn RankBits.next1(b: RankBits, i: u64) -> Option<u64> {
+    if i >= b.len { return .None }
+    let near = b.words[i / 64] >> i % 64
+    if near != 0 { .Some(i + near.trailing_zeros()) } else { b.select1(b.rank1(i)) }
+}
 /// The first zero at or after place `i`.
-pub fn RankBits.next0(b: RankBits, i: u64) -> Option<u64> { if i >= b.len { .None } else { b.select0(b.rank0(i)) } }
+@inline
+pub fn RankBits.next0(b: RankBits, i: u64) -> Option<u64> {
+    if i >= b.len { return .None }
+    let at = i + (~b.words[i / 64] >> i % 64).trailing_zeros()
+    if at / 64 != i / 64 { return b.select0(b.rank0(i)) }
+    if at < b.len { .Some(at) } else { .None }
+}
 /// The last one at or before place `i`.
 pub fn RankBits.prev1(b: RankBits, i: u64) -> Option<u64> { let n = b.rank1(std.num.min(i + 1, b.len)); if n == 0 || i >= b.len { .None } else { b.select1(n - 1) } }
 /// The last zero at or before place `i`.

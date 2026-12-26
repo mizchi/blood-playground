@@ -1,0 +1,88 @@
+namespace louds
+
+// 乱数の木の、子の数の並び。
+priv fn counts_of(seed: u64, n: u64, most: u64) -> Vec<u64> {
+    let (counts, known): (Vec<u64>, u64) = ([], 1)
+    for k in 0..n {
+        let many = std.num.min(std.hash.mix64(seed * 1000003 + k) % (most + 1), n - known)
+        if k + 1 == known && known < n && many == 0 { many = 1 }
+        counts.push(many)
+        known += many
+    }
+    counts
+}
+
+test "the shape of a tree" {
+    for (n, most) in [(1u64, 0u64), (2, 1), (50, 1), (64, 3), (200, 2), (3000, 4), (3000, 700)] {
+        let counts = counts_of(n, n, most)
+        let t = Tree.from_counts(counts)?
+        assert t.len() == n && t.parent(0) == .None && t.ancestors(0).is_empty()
+        let next = 1u64
+        for k in 0..n {
+            let all = t.children(k)
+            assert all.cur == next && all.end == next + counts[k] && t.child_count(k) == counts[k] && t.is_leaf(k) == (counts[k] == 0)
+            assert t.node_at(t.place(k)) == .Some(k)
+            for c in all { assert t.parent(c) == .Some(k) && t.depth(c) == t.depth(k) + 1 }
+            next = all.end
+        }
+        assert Tree.parse(t.to_text())?.to_text() == t.to_text()
+    }
+}
+
+test "what is not a tree" {
+    let t = Tree.parse("10_1110_10_0_1110_0_0_10_110_0_0_0")?
+    assert t.len() == 11 && t.place(8) == 15 && t.node_at(15) == .Some(8) && t.node_at(5) == .None && t.node_at(99) == .None
+    assert t.ancestors(10) == [7, 3, 0]
+    for bad in ["", "0", "1", "00", "01", "10", "11", "00_0", "01_0", "11_0", "10_1", "10_10", "10_01", "10_0_0", "10_1110_10_0_1110_0_0_10_110_0_0_1", "10_x"] {
+        assert (try Tree.parse(bad)) is .Err(_)
+    }
+    let wrong: Vec<Vec<u64>> = [[], [1], [0, 1, 0], [2, 0], [1, 0, 0]]
+    for bad in wrong { assert (try Tree.from_counts(bad)) is .Err(_) }
+}
+
+priv fn shown(all: [(Vec<u8>, u64)]) -> str {
+    let out = ""
+    for (key, value) in all { out.push("${std.text.from_utf8_lossy(key)}=$value ") }
+    out
+}
+
+test "a trie of words" {
+    let t = Trie.map([("better", 3u64), ("a", 0), ("application", 4), ("app", 9), ("apple", 2), ("app", 1)])
+    assert t.len() == 5 && t.nodes() == 19 && !t.is_empty()
+    assert t.get_view("app") is .Some(1) && t.get_view("ap") is .None && t.get_view("") is .None && t.get_view("apples") is .None && t.contains("better") && !t.contains("b")
+    assert t.is_prefix("app") && t.is_prefix("") && !t.is_prefix("apple") && !t.is_prefix("x")
+    assert shown(t.items("")) == "a=0 app=1 apple=2 application=4 better=3 "
+    assert shown(t.items("app")) == "app=1 apple=2 application=4 " && shown(t.items("appli")) == "application=4 " && t.items("c").is_empty()
+    assert t.count("app") == 3 && t.count("") == 5 && t.count("appl") == 2 && t.count("c") == 0
+    let found: Vec<(u64, u64)> = []
+    t.for_each_prefix("applications") { len, value => found.push((len, value + 0)) }
+    assert found == [(1, 0), (3, 1), (11, 4)]
+    assert std.text.from_utf8_lossy(t.completed("appli") ?? []) == "application" && std.text.from_utf8_lossy(t.completed("a") ?? []) == "a" && std.text.from_utf8_lossy(t.completed("ap") ?? []) == "app" && t.completed("c") is .None && t.completed("") is .None
+    let changed = t.edit("apple") { mut v => v += 10 }
+    assert changed && t.get_view("apple") is .Some(12) && !(t.edit("appl") { mut v => v += 10 })
+}
+
+test "one label at a time" {
+    let t = Trie.set(["ab", "すし", "すしや", "すしだね"])
+    let a = t.child(0, 'a') ?? 0
+    assert !t.is_end(a) && !t.tree().is_leaf(a) && t.child(a, 'c') is .None && t.label(a) is .Some(97) && t.label(0) is .None
+    let (sushi, len) = t.walk(0, "すしを")
+    assert len == 8 && !t.is_end(sushi) && std.text.from_utf8_lossy(t.key(sushi)[..6]) == "すし"
+    let (sushi, len) = t.walk(0, "すし")
+    assert len == 6 && t.is_end(sushi) && t.value(sushi) is .Some(_) && t.key(sushi) == std.bytes.of_str("すし") && std.text.from_utf8_lossy(t.key(t.next_stop(0))) == ""
+}
+
+test "labels of any type" {
+    let b: Builder<str, u32> = Builder.new()
+    let keys: Vec<Vec<str>> = [["to", "be", "or"], ["to", "be"], [], ["not", "to", "be"]]
+    for k in 0..keys.len() { b.push(keys[k], k.to_u32()) }
+    let t = b.build()
+    let seen: Vec<str> = []
+    t.for_each([]) { key, value => seen.push("${key.len()}:$value") }
+    assert seen == ["0:2", "3:3", "2:1", "3:0"] && t.get_view(keys[1]) is .Some(1) && t.get_view(keys[2]) is .Some(2)
+}
+
+test "no keys" {
+    let t: Trie<u8, u64> = Trie.map([])
+    assert t.is_empty() && t.get_view("") is .None && t.items("").is_empty() && !t.is_prefix("") && t.count("") == 0 && t.completed("") is .None
+}

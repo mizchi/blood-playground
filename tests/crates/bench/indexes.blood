@@ -194,6 +194,70 @@ priv fn double_array_check(i: Input, mut o: Out) fails { double_array.Error } {
     }
 }
 
+priv fn louds_trie(names: [str]) -> louds.Trie<u8, u64> {
+    let b: louds.Builder<u8, u64> = louds.Builder.new()
+    for k in 0..names.len() { b.push(names[k], k) }
+    b.build()
+}
+
+// src/bin/bench/indexes.rs の shape と同じ。
+priv fn shape(counts: [u64]) -> Vec<u8> {
+    let out: Vec<u8> = ['1', '0']
+    for n in counts { out.push('_'); for _ in 0..n { out.push('1') }; out.push('0') }
+    out
+}
+
+priv fn louds_tree_check(i: Input, mut o: Out) fails { louds.NotATree } {
+    let text = shape(i.xs)
+    let t = louds.Tree.parse(std.text.from_utf8_lossy(text))?
+    for k in 0..t.len() {
+        let place = t.place(k)
+        o.num(place)
+        o.num(t.node_at(place) ?? 99999)
+        if t.parent(k) is .Some(up) { o.num(up) }
+        let at = k
+        while t.parent(at) is .Some(up) { o.num(at); at = up }
+        for c in t.children(k) { o.num(c) }
+        for c in t.children(k) { o.num(t.place(c)) }
+        o.num(t.child_count(k))
+    }
+    let at = i.n % text.len()
+    text[at] = "01_".byte(i.n / 1000 % 3)
+    o.flag((try louds.Tree.parse(std.text.from_utf8_lossy(text))) is .Ok(_))
+}
+
+priv fn louds_trie_check(i: Input, mut o: Out) {
+    let b: louds.Builder<u8, u64> = louds.Builder.new()
+    let (from, k) = (0u64, 1u64)
+    for at in 0..i.b.len() + 1 {
+        if at < i.b.len() && i.b[at] != 0 { continue }
+        if at > from { b.push(i.b[from..at], k) }
+        from = at + 1
+        k += 1
+    }
+    let t = b.build()
+    let asked = asked([(item.0.clone(), item.1) for item in entries(i) if item.0.len() > 0].view_of())
+    asked.push([])
+    for key in asked {
+        o.seen(t.get_view(key))
+        o.flag(t.is_prefix(key))
+        o.num(t.count(key))
+        t.for_each(key) { k, x => o.bytes(k); o.num(x + 0) }
+        t.for_each(key) { k, x => if k.len() > key.len() { o.bytes(k[key.len()..]); o.num(x + 0) } }
+        t.for_each_prefix(key) { n, x => o.num(n); o.num(x + 0) }
+        match t.completed(key) { .Some(k) => { o.bytes(k); o.text("") }, .None => o.text("-") }
+        let (at, took) = t.walk(0, key)
+        o.num(took)
+        let stop = t.next_stop(at)
+        let whole = t.key(stop)
+        o.bytes(whole)
+        o.num(whole.len())
+        // crate は、キーの終わりか行き止まりで止まれば Ok、道が分かれていれば Err を返す。
+        o.flag(if stop == at { t.tree().is_leaf(at) } else { t.is_end(stop) })
+        o.seen(t.value(stop))
+    }
+}
+
 priv fn fuse_check<P: fuse_filter.Print + Default + Copy + Eq>(i: Input, mut o: Out) {
     let .Ok(f) = try fuse_filter.FuseFilter.build<P>(i.xs) else { o.text("NotBuilt"); return }
     o.bytes(f.to_bytes().view_of())
@@ -326,6 +390,57 @@ fn indexes(op: str, i: [Input], mut c: Clock, mut o: Out) -> bool {
         "double_array.check" => if (try { double_array_check(i[0], mut o)? }) is .Err(_) { o.text("failed") }
         "fuse_filter.check" => { fuse_check<u8>(i[0], mut o); fuse_check<u16>(i[0], mut o); fuse_check<u32>(i[0], mut o) }
         "bit_packing.check" => bit_packing_check(i[0], mut o)
+        "louds.tree_check" => if (try { louds_tree_check(i[0], mut o)? }) is .Err(_) { o.text("failed") }
+        "louds.trie_check" => louds_trie_check(i[0], mut o)
+        "louds.parse" => {
+            let .Ok(t) = time(mut c, i) { i => try louds.Tree.parse(i.s) } else { return false }
+            o.num(t.place(19999))
+        }
+        "louds.children" => {
+            let .Ok(t) = try louds.Tree.parse(i[0].s) else { return false }
+            o.num(time(mut c, [t]) { t =>
+                let sum = 0u64
+                for k in 0..t.len() { for x in t.children(k) { sum = mix(sum, x) } }
+                sum
+            })
+        }
+        "louds.parents" => {
+            let .Ok(t) = try louds.Tree.parse(i[0].s) else { return false }
+            o.num(time(mut c, [(t, i[0].xs.clone())]) { p =>
+                let sum = 0u64
+                for x in p.1 { let at = x + 0; while p.0.parent(at) is .Some(up) { sum = mix(sum, at); at = up } }
+                sum
+            })
+        }
+        "louds.build" => time(mut c, i) { i => louds_trie(i.ss) }.for_each("") { key, x => o.bytes(key); o.num(x + 0) }
+        "louds.get" => o.num(time(mut c, [(louds_trie(i[0].ss), i[0].ss.clone())]) { p =>
+            let sum = 0u64
+            for s in p.1 { sum = mix(sum, match p.0.get_view(s) { .Some(x) => x.to_owned(), .None => 7 }) }
+            sum
+        })
+        "louds.prefixes" => o.num(time(mut c, [(louds_trie(i[0].ss), i[0].s.clone())]) { p =>
+            let sum = 0u64
+            let b: [u8] = p.1
+            for k in 0..b.len() { p.0.for_each_prefix(b[k..]) { len, x => sum = mix(sum, x << 8 | len) } }
+            sum
+        })
+        "louds.starts" => o.num(time(mut c, [(louds_trie(i[0].ss), [w.clone() for w in i[0].s.split(" ")])]) { p =>
+            let sum = 0u64
+            for w in p.1 { p.0.for_each(w) { key, x => sum = mix(sum, x << 8 | key.len()) } }
+            sum
+        })
+        "louds.type" => o.num(time(mut c, [(louds_trie(i[0].ss), i[0].ss.clone())]) { p =>
+            let sum = 0u64
+            for k in 0..500 {
+                let key: [u8] = p.1[k]
+                let at = 0u64
+                for b in key {
+                    at = p.0.child(at, b) ?? 0
+                    sum = mix(sum, if p.0.tree().is_leaf(at) { 0 } else { 2 } + if p.0.is_end(at) { 1 } else { 0 })
+                }
+            }
+            sum
+        })
         "zerotrie.build" => {
             let .Ok(t) = time(mut c, [[(i[0].ss[k].clone(), k) for k in 0..i[0].ss.len()]]) { all => try zerotrie.ZeroTrie.build(all) } else { return false }
             o.bytes(t.view_of())

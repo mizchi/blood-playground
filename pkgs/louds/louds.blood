@@ -1,0 +1,135 @@
+/// Trees and tries that never change and take hardly more room than what is stored in them: two bits for the shape of each node.
+namespace louds
+
+/// The bits do not describe a tree.
+@derive(Copy, Eq, Show)
+pub struct NotATree {}
+
+/// The shape of a tree. The nodes are numbered level by level from the root, which is 0, so what belongs to them can stay in plain lists.
+// ノードごとに、子の数だけの 1 と、終わりを示す 0 を、番号の順に並べたもの。先頭には、根を指す「10」がある。
+// k 番目のノードを指す 1 の位置から k と 1 を引くと、親の番号になる。k 番目のノードの子の始まりは、k 番目の 0 の次。
+pub struct Tree {
+    priv bits: succinct.RankBits
+    // 32 個ごとの 0 の位置。ほとんどの場合、そこから 64 ビットのうちに、次の 32 個がある。
+    priv zeros: Vec<u32>
+}
+
+fn tree_of(move words: Vec<u64>, len: u64) -> Tree requires len <= 0xffff_ffff {
+    let bits = succinct.RankBits.from_words(move words, len)
+    let zeros: Vec<u32> = Vec.with_capacity(bits.zeros() / 32 + 1)
+    for k in 0..(bits.zeros() + 31) / 32 { zeros.push((bits.select0(32 * k) ?? 0).to_u32()) }
+    Tree { bits: move bits, zeros: move zeros }
+}
+
+/// Makes a tree from the number of children of each node.
+pub fn Tree.from_counts(counts: [u64]) -> Tree fails { NotATree } {
+    let len = 2 * counts.len() + 1
+    let words: Vec<u64> = Vec.filled(len / 64 + 1, 0)
+    words[0] = 1
+    let (at, known) = (2u64, 1u64)
+    for k in 0..counts.len() {
+        // 番号の順に見ていくので、まだ誰の子でもないノードには来られない。
+        if k >= known || counts[k] > counts.len() - known { fail NotATree {} }
+        known += counts[k]
+        for _ in 0..counts[k] { words[at / 64] |= 1u64 << at % 64; at += 1 }
+        at += 1
+    }
+    if counts.is_empty() || known != counts.len() { fail NotATree {} }
+    tree_of(move words, len)
+}
+
+/// Makes a tree from its bits, with the lowest bit of the first word first: `10`, then for each node a one for each child and a zero.
+pub fn Tree.from_words(move words: Vec<u64>, len: u64) -> Tree fails { NotATree } requires len <= 64 * words.len() {
+    if len < 3 || words[0] & 3 != 1 { fail NotATree {} }
+    // まだ子の並びが出てきていないノードの数。
+    let waiting = 1u64
+    let at = 2u64
+    while at < len {
+        let (word, many) = (words[at / 64] >> at % 64, std.num.min(len - at, 64 - at % 64))
+        if waiting > 64 && many == 64 {
+            waiting = waiting + 2 * word.popcount() - 64
+            at += 64
+            continue
+        }
+        for _ in 0..many {
+            if waiting == 0 { fail NotATree {} }
+            if word & 1 == 1 { waiting += 1 } else { waiting -= 1 }
+            word >>= 1
+        }
+        at += many
+    }
+    if waiting != 0 { fail NotATree {} }
+    tree_of(move words, len)
+}
+
+/// Reads the bits as text, such as `10_110_0_0` for a root with two children. Underscores are skipped.
+pub fn Tree.parse(text: str) -> Tree fails { NotATree } {
+    let (words, len): (Vec<u64>, u64) = ([], 0)
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c == '_' { continue }
+        if c != '0' && c != '1' { fail NotATree {} }
+        if len % 64 == 0 { words.push(0) }
+        words[len / 64] |= (c - '0').to_u64() << len % 64
+        len += 1
+    }
+    Tree.from_words(move words, len)?
+}
+
+/// The number of nodes.
+@inline
+pub fn Tree.len(t: Tree) -> u64 { t.bits.ones() }
+
+/// The bits, in the form that `parse` reads.
+pub fn Tree.to_text(t: Tree) -> str {
+    let out = ""
+    for i in 0..t.bits.len() {
+        out.push(if t.bits.get(i) { "1" } else { "0" })
+        if !t.bits.get(i) && i + 1 < t.bits.len() { out.push("_") }
+    }
+    out
+}
+
+/// The numbers of the children, which are next to each other.
+@inline @overflow(wrap)
+pub fn Tree.children(t: Tree, node: u64) -> std.Range requires node < t.len() {
+    let from = t.zeros[node / 32].to_u64()
+    let (window, k) = (~t.bits.window(from), node % 32)
+    if window.popcount() > k {
+        let at = succinct.nth(window, k)
+        let rest = window >> 1 >> at
+        // 次の 0 も同じ 64 ビットの中にあれば、子の数がわかる。
+        if rest != 0 { return std.iter.range(from + at - node, from + at - node + rest.trailing_zeros()) }
+    }
+    let zero = t.bits.select0(node) ?? 0
+    let next = t.bits.next0(zero + 1) ?? 0
+    std.iter.range(zero - node, next - node - 1)
+}
+/// The number of children.
+@inline
+pub fn Tree.child_count(t: Tree, node: u64) -> u64 requires node < t.len() { let all = t.children(node); all.end - all.cur }
+@inline
+pub fn Tree.is_leaf(t: Tree, node: u64) -> bool requires node < t.len() { t.child_count(node) == 0 }
+
+/// The parent. The root has none.
+@inline @overflow(wrap)
+pub fn Tree.parent(t: Tree, node: u64) -> Option<u64> requires node < t.len() { if node == 0 { .None } else { .Some((t.bits.select1(node) ?? 0) - node - 1) } }
+/// The parent, its parent and so on, up to the root.
+pub fn Tree.ancestors(t: Tree, node: u64) -> Vec<u64> requires node < t.len() {
+    let (out, at): (Vec<u64>, u64) = ([], node)
+    while t.parent(at) is .Some(up) { out.push(up); at = up }
+    out
+}
+/// The number of steps from the root.
+pub fn Tree.depth(t: Tree, node: u64) -> u64 requires node < t.len() {
+    let (steps, at) = (0u64, node)
+    while t.parent(at) is .Some(up) { steps += 1; at = up }
+    steps
+}
+
+/// The place of the one that stands for the node among the bits.
+@inline
+pub fn Tree.place(t: Tree, node: u64) -> u64 requires node < t.len() { t.bits.select1(node) ?? 0 }
+/// The node that the bit at this place stands for, if it is a one.
+@inline
+pub fn Tree.node_at(t: Tree, place: u64) -> Option<u64> { if place < t.bits.len() && t.bits.get(place) { .Some(t.bits.rank1(place)) } else { .None } }

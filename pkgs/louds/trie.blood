@@ -1,0 +1,294 @@
+namespace louds
+
+/// Collects the keys and values of a `Trie`. They may come in any order, and quickest if sorted.
+pub struct Builder<L, V> {
+    // 全部のキーをつないだもの。k 番目のキーは ends[k - 1] から ends[k] まで。
+    priv labels: Vec<L>
+    priv ends: Vec<u64>
+    priv values: Vec<V>
+    // 前のキーと同じ先頭の長さ。sorted のあいだだけ使う。
+    priv shared: Vec<u64>
+    priv sorted: bool
+}
+
+pub fn Builder.new<L, V>() -> Builder<L, V> { Builder { labels: [], ends: [0], values: [], shared: [], sorted: true } }
+
+/// Adds a key.
+@inline
+pub fn Builder.push<L: std.Ord + std.Clone, V>(mut b: Builder<L, V>, key: [L], move value: V) {
+    let n = b.values.len()
+    if b.sorted {
+        let last = b.labels[if n == 0 { 0 } else { b.ends[n - 1] }..]
+        let same = shared_len(last, key)
+        if same < last.len() && (same == key.len() || key[same].cmp(last[same]) == .Less) { b.sorted = false }
+        b.shared.push(same)
+    }
+    for x in key { b.labels.push(x.clone()) }
+    b.ends.push(b.labels.len())
+    b.values.push(value)
+}
+
+@inline(always)
+priv fn shared_len<L: std.Ord>(a: [L], b: [L]) -> u64 {
+    let (at, most) = (0u64, std.num.min(a.len(), b.len()))
+    while at < most && a[at].cmp(b[at]) == .Equal { at += 1 }
+    at
+}
+
+/// A map from keys to values, where a key is any run of labels: the bytes of a text, or words, or numbers. Keys that start alike share that start.
+// 根のほかのノードは、それぞれ 1 つのラベルを持つ。値のあるノードの印と、ノードの順に並べた値を別に持つ。
+pub struct Trie<L, V> {
+    priv tree: Tree
+    priv labels: Vec<L>
+    priv ends: succinct.RankBits
+    priv values: Vec<V>
+}
+
+/// Makes a map whose keys are texts.
+pub fn Trie.map<V: std.Clone>(items: [(str, V)]) -> Trie<u8, V> {
+    let b: Builder<u8, V> = Builder.new()
+    for (key, value) in items { b.push(key, value.clone()) }
+    b.build()
+}
+/// Makes a set of texts.
+pub fn Trie.set(keys: [str]) -> Trie<u8, ()> {
+    let b: Builder<u8, ()> = Builder.new()
+    for key in keys { b.push(key, ()) }
+    b.build()
+}
+
+/// Makes the map. If a key was added more than once, its last value counts.
+pub fn Builder.build<L: std.Ord + std.Clone, V>(move b: Builder<L, V>) -> Trie<L, V> requires b.labels.len() <= 0xffff_ffff {
+    let Builder { labels: from, ends: at, values, shared, sorted } = b
+    let n = values.len()
+    let order: Vec<u32> = [k.to_u32() for k in 0..n]
+    if !sorted {
+        order.sort_by { a, b => std.slice.cmp(from[at[a]..at[a + 1]], from[at[b]..at[b + 1]]).then(a.cmp(b)) }
+        shared = [0]
+        for i in 1..n {
+            let (last, this) = (order[i - 1].to_u64(), order[i].to_u64())
+            shared.push(shared_len(from[at[last]..at[last + 1]], from[at[this]..at[this + 1]]))
+        }
+    }
+    // どのキーも、前のキーと違うところから先の深さごとに、新しいノードを 1 つずつ足す。
+    let next: Vec<u64> = [1]
+    for i in 0..n {
+        let k = order[i].to_u64()
+        let len = at[k + 1] - at[k]
+        while next.len() < len + 2 { next.push(0) }
+        for d in shared[i] + 1..len + 1 { next[d] += 1 }
+    }
+    // 深さごとの数を、その深さの最初の番号に直す。
+    let nodes = 0u64
+    for x in mut next { let many = x; x = nodes; nodes += many }
+    next[0] = 1
+    let words: Vec<u64> = Vec.filled((2 * nodes + 1) / 64 + 1, 0)
+    words[0] = 1
+    let ends: Vec<u64> = Vec.filled(nodes / 64 + 1, 0)
+    let source: Vec<u32> = Vec.filled(nodes, 0)
+    let owner: Vec<u32> = Vec.filled(nodes, 0)
+    for i in 0..n {
+        let k = order[i].to_u64()
+        let len = at[k + 1] - at[k]
+        for d in shared[i] + 1..len + 1 {
+            let node = next[d]
+            next[d] += 1
+            source[node] = (at[k] + d - 1).to_u32()
+            // 親は、1 つ上の深さに最後に足したノード。
+            let place = node + next[d - 1]
+            words[place / 64] |= 1u64 << place % 64
+        }
+        let last = next[len] - 1
+        ends[last / 64] |= 1u64 << last % 64
+        owner[last] = k.to_u32()
+    }
+    let ends = succinct.RankBits.from_words(move ends, nodes)
+    let picked: Vec<u32> = []
+    for node in 0..nodes { if ends.get(node) { picked.push(owner[node]) } }
+    let labels: Vec<L> = Vec.with_capacity(nodes - 1)
+    for k in 1..nodes { labels.push(from[source[k]].clone()) }
+    arrange(mut values, picked)
+    Trie { tree: tree_of(move words, 2 * nodes + 1), labels: move labels, ends: move ends, values: move values }
+}
+
+// values を、picked[0] 番目、picked[1] 番目、… だけにする。
+priv fn arrange<V>(mut values: Vec<V>, picked: [u32]) {
+    let chosen: Vec<bool> = Vec.filled(values.len(), false)
+    for k in picked { chosen[k] = true }
+    // 選ばれなかったものを、あとに残して並べ替える。
+    let order = picked.to_vec()
+    for k in 0..values.len() { if !chosen[k] { order.push(k.to_u32()) } }
+    for start in 0..order.len() {
+        let at = start
+        while order[at].to_u64() != start {
+            let next = order[at].to_u64()
+            values.swap(at, next)
+            order[at] = at.to_u32()
+            at = next
+        }
+        order[at] = at.to_u32()
+    }
+    values.truncate(picked.len())
+}
+
+/// The number of keys.
+pub fn Trie.len<L, V>(t: Trie<L, V>) -> u64 { t.values.len() }
+pub fn Trie.is_empty<L, V>(t: Trie<L, V>) -> bool { t.values.is_empty() }
+/// The number of nodes: one for each start that the keys have, the empty one included.
+pub fn Trie.nodes<L, V>(t: Trie<L, V>) -> u64 { t.tree.len() }
+/// The shape, for going from node to node. The root is node 0.
+pub fn Trie.tree<L, V>(t: Trie<L, V>) -> view Tree { t.tree }
+
+/// The node under `node` that this label leads to.
+@inline @overflow(wrap)
+pub fn Trie.child<L: std.Ord, V>(t: Trie<L, V>, node: u64, label: L) -> Option<u64> requires node < t.nodes() {
+    let all = t.tree.children(node)
+    let (low, high) = (all.cur, all.end)
+    while high - low > 8 {
+        let middle = (low + high) / 2
+        if t.labels[middle - 1].cmp(label) == .Greater { high = middle } else { low = middle }
+    }
+    while low < high {
+        match t.labels[low - 1].cmp(label) {
+            .Less => low += 1
+            .Equal => return .Some(low)
+            .Greater => return .None
+        }
+    }
+    .None
+}
+
+/// Follows the labels from a node for as long as it can. Returns the node where it stopped and the number of labels it took.
+pub fn Trie.walk<L: std.Ord, V>(t: Trie<L, V>, from: u64, labels: [L]) -> (u64, u64) requires from < t.nodes() {
+    let at = from
+    for i in 0..labels.len() {
+        let .Some(next) = t.child(at, labels[i]) else { return (at, i) }
+        at = next
+    }
+    (at, labels.len())
+}
+
+/// The node that a key, or the start of one, leads to.
+@inline
+pub fn Trie.find<L: std.Ord, V>(t: Trie<L, V>, start: [L]) -> Option<u64> { let (at, len) = t.walk(0, start); if len == start.len() { .Some(at) } else { .None } }
+
+/// Whether a key ends at this node.
+@inline
+pub fn Trie.is_end<L, V>(t: Trie<L, V>, node: u64) -> bool requires node < t.nodes() { t.ends.get(node) }
+/// The value of the key that ends at this node.
+@inline
+pub fn Trie.value<L, V>(t: Trie<L, V>, node: u64) -> Option<view V> requires node < t.nodes() { if t.ends.get(node) { .Some(t.values[t.ends.rank1(node)]) } else { .None } }
+/// The label that leads to this node. The root has none.
+@inline
+pub fn Trie.label<L, V>(t: Trie<L, V>, node: u64) -> Option<view L> requires node < t.nodes() { if node == 0 { .None } else { .Some(t.labels[node - 1]) } }
+/// All labels from the root to this node.
+pub fn Trie.key<L: std.Clone, V>(t: Trie<L, V>, node: u64) -> Vec<L> requires node < t.nodes() {
+    let (out, at): (Vec<L>, u64) = ([], node)
+    while t.tree.parent(at) is .Some(up) { out.push(t.labels[at - 1].clone()); at = up }
+    out.reverse()
+    out
+}
+/// The next node down where a key ends or the way divides. A node with no children, or with several, is its own.
+pub fn Trie.next_stop<L, V>(t: Trie<L, V>, node: u64) -> u64 requires node < t.nodes() {
+    let at = node
+    loop {
+        let all = t.tree.children(at)
+        if all.end - all.cur != 1 { return at }
+        at = all.cur
+        if t.ends.get(at) { return at }
+    }
+}
+
+@inline
+pub fn Trie.get_view<L: std.Ord, V>(t: Trie<L, V>, key: [L]) -> Option<view V> { if t.find(key) is .Some(at) { t.value(at) } else { .None } }
+@inline
+pub fn Trie.contains<L: std.Ord, V>(t: Trie<L, V>, key: [L]) -> bool { if t.find(key) is .Some(at) { t.ends.get(at) } else { false } }
+/// Changes a value. Returns false if there is no such key.
+pub fn Trie.edit<L: std.Ord, V>(mut t: Trie<L, V>, key: [L], f: |mut V| -> ()) -> bool {
+    let .Some(at) = t.find(key) else { return false }
+    if !t.ends.get(at) { return false }
+    f(mut t.values[t.ends.rank1(at)])
+    true
+}
+
+/// Whether there is a longer key that starts with this.
+pub fn Trie.is_prefix<L: std.Ord, V>(t: Trie<L, V>, start: [L]) -> bool { if t.find(start) is .Some(at) { !t.tree.is_leaf(at) } else { false } }
+
+/// The number of keys that start with this. The time depends on the length of the keys, not on their number.
+pub fn Trie.count<L: std.Ord, V>(t: Trie<L, V>, start: [L]) -> u64 {
+    let .Some(at) = t.find(start) else { return 0 }
+    // 部分木のノードは、どの深さでも番号が続いている。
+    let (low, high, sum) = (at, at + 1, 0u64)
+    while low < high {
+        sum += t.ends.rank1(high) - t.ends.rank1(low)
+        low = t.tree.children(low).cur
+        high = t.tree.children(high - 1).end
+    }
+    sum
+}
+
+/// As far as all keys that start with this go on alike, up to the first that ends. For completing what someone types.
+pub fn Trie.completed<L: std.Ord + std.Clone, V>(t: Trie<L, V>, start: [L]) -> Option<Vec<L>> {
+    let .Some(at) = t.find(start) else { return .None }
+    let key = start.to_vec()
+    while !t.ends.get(at) {
+        let all = t.tree.children(at)
+        if all.end - all.cur != 1 { break }
+        at = all.cur
+        key.push(t.labels[at - 1].clone())
+    }
+    if key.is_empty() { .None } else { .Some(key) }
+}
+
+/// Calls `f` with every key that this starts with, from the shortest: with its length and its value.
+@inline
+pub fn Trie.for_each_prefix<L: std.Ord, V>(t: Trie<L, V>, labels: [L], f: |u64, V| -> () fails E) fails E {
+    let at = 0u64
+    let len = 0u64
+    loop {
+        if t.ends.get(at) { f(len, t.values[t.ends.rank1(at)])? }
+        if len == labels.len() { return }
+        let .Some(next) = t.child(at, labels[len]) else { return }
+        at = next
+        len += 1
+    }
+}
+
+// 部分木の、ある深さのノード。番号の順に訪れるので、子の並びも値も、前のノードのものの次にある。
+@derive(Copy)
+priv struct Level { node: u64, left: u64, place: u64, value: u64 }
+
+/// Calls `f` with every key that starts with this and its value, in order. The rest of a key is `key[start.len()..]`. An empty start gives all keys.
+@inline
+pub fn Trie.for_each<L: std.Ord + std.Clone, V>(t: Trie<L, V>, start: [L], f: |[L], V| -> () fails E) fails E {
+    let .Some(root) = t.find(start) else { return }
+    let key = start.to_vec()
+    let levels: Vec<Level> = [t.level(root, 1)]
+    let depth = 0u64
+    loop {
+        let l = levels[depth]
+        if l.left == 0 {
+            if depth == 0 { return }
+            depth -= 1
+            continue
+        }
+        if depth > 0 { key.truncate(start.len() + depth - 1); key.push(t.labels[l.node - 1].clone()) }
+        let first = l.place - l.node - 1
+        let many = (t.tree.bits.next0(l.place) ?? 0) - l.place
+        let ends = t.ends.get(l.node)
+        levels[depth] = Level { node: l.node + 1, left: l.left - 1, place: l.place + many + 1, value: l.value + if ends { 1 } else { 0 } }
+        if ends { f(key.view_of(), t.values[l.value])? }
+        if many > 0 {
+            depth += 1
+            if depth == levels.len() { levels.push(t.level(first, many)) } else { levels[depth].left = many }
+        }
+    }
+}
+priv fn Trie.level<L, V>(t: Trie<L, V>, node: u64, left: u64) -> Level { Level { node, left, place: (t.tree.bits.select0(node) ?? 0) + 1, value: t.ends.rank1(node) } }
+
+/// The keys that start with this and their values, in order. An empty start gives all keys.
+pub fn Trie.items<L: std.Ord + std.Clone, V: std.Clone>(t: Trie<L, V>, start: [L]) -> Vec<(Vec<L>, V)> {
+    let out: Vec<(Vec<L>, V)> = []
+    t.for_each(start) { key, value => out.push((key.to_vec(), value.clone())) }
+    out
+}

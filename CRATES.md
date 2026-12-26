@@ -1,6 +1,6 @@
 # Porting the top crates of crates.io to Blood
 
-[`pkgs/`](pkgs) holds, among others, ports of top crates from crates.io that neither `std` nor the official `pkg/*` packages of Blood 0.0.23 provide. There are 178 so far. Rust is not needed at run time: it is only used to compare against the original crates.
+[`pkgs/`](pkgs) holds, among others, ports of top crates from crates.io that neither `std` nor the official `pkg/*` packages of Blood 0.0.23 provide. There are 180 so far. Rust is not needed at run time: it is only used to compare against the original crates.
 
 - [Ranks and selection](#ranks-and-selection)
 - [Ported crates](#ported-crates)
@@ -203,6 +203,8 @@ The ports do not copy the original APIs. They follow Blood conventions, with def
 | 3313 | [`sif-itree`](pkgs/interval_tree) | `interval_tree` | 0.77 | Finds which of many intervals overlap a point or a range |
 | 3948 | [`yada`](pkgs/double_array) | `double_array` | 1.65 | Finds every key at the start of a text, for the dictionaries of tokenisers |
 | 4175 | [`xorf`](pkgs/fuse_filter) | `fuse_filter` | 0.91 | A set that is smaller and quicker than a Bloom filter, and is wrong as seldom |
+| 4455 | [`louds-rs`](pkgs/louds) | `louds` | – | Tries and trees in two bits for each node, searched from the front |
+| 4457 | [`trie-rs`](pkgs/louds) | `louds` | – | Tries and trees in two bits for each node, searched from the front |
 | 5037 | [`min-max-heap`](pkgs/min_max_heap) | `min_max_heap` | 1.39 | A priority queue that gives both the smallest and the largest |
 | 10004 | [`sucds`](pkgs/succinct) | `succinct` | 1.18 | Bits with counting, sorted numbers and wavelet matrices in hardly more room than they need |
 | 10056 | [`skiplist`](pkgs/ranked_set) | `ranked_set` | 2.58 | A sorted set that also knows positions |
@@ -268,7 +270,6 @@ These look portable but have not been started.
 | 2686 | `sqlformat` | Formatting SQL |
 | 2805 | `qrcodegen` | Making QR codes |
 | 3435 | `fsst` | Compressing many short texts, each of which can be read alone |
-| 4455, 4457 | `louds-rs`, `trie-rs` | Tries in about two bits for each node |
 
 ## Comparing with the original crates
 
@@ -284,9 +285,9 @@ just crates-tables                   # regenerate the *_data.blood files
 
 About 40,000 of the outputs are not byte-for-byte equal but count as a match. Floating point results may differ in the last few digits. Where the original crate has a mistake or departs from the specification, the port follows the specification and its README says so under "Differences". Those parts are either left out of the comparison, or compared after correcting the output of the original.
 
-Sixteen of the data structures are compared in another way. `python3 bench/crates.py --check 1000` makes 1,000 random lists of operations for each of them, gives them to the crate and to the port in one process, and shows the shortest list it can find for which they differ. Where the crate has a format, the bytes must be the same too.
+Eighteen of the data structures are compared in another way. `python3 bench/crates.py --check 1000` makes 1,000 random lists of operations for each of them, gives them to the crate and to the port in one process, and shows the shortest list it can find for which they differ. Where the crate has a format, the bytes must be the same too.
 
-[Speed of the ports against the original crates](bench/CRATES.md) compares the time of all 154 packages, with the same outputs.
+[Speed of the ports against the original crates](bench/CRATES.md) compares the time of all 155 packages, with the same outputs.
 
 Tables such as character properties and encodings are in the `*_data.blood` files. They are generated from [crates with pinned versions](tests/crates/Cargo.toml) and are not edited by hand.
 
